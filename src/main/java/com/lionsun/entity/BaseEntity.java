@@ -22,9 +22,9 @@ public abstract class BaseEntity {
 	private Integer id;
 	
 	
-	private LocalDateTime fechaCreacion;
+	protected LocalDateTime fechaCreacion;
 	
-	private LocalDateTime fechaActualizacion;
+	protected LocalDateTime fechaActualizacion;
 
 	
 	@PrePersist

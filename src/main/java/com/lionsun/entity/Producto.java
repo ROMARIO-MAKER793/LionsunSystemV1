@@ -39,14 +39,15 @@ public class Producto extends BaseEntity {
 	//Relaciones
 	
 	// Un producto puede estar en muchos detalles de venta
-	
-	@OneToMany(mappedBy = "producto", fetch= FetchType.LAZY)
-	private List<DetalleVenta> detallesVenta;
-	
-	// Un producto puede tener precios personalizados por cliente
-	
-    @OneToMany(mappedBy = "producto", fetch = FetchType.LAZY)
-	private List<PrecioCliente> preciosCliente;
+	/*
+	 * @OneToMany(mappedBy = "producto", fetch= FetchType.LAZY) private
+	 * List<DetalleVenta> detallesVenta;
+	 * 
+	 * // Un producto puede tener precios personalizados por cliente
+	 * 
+	 * @OneToMany(mappedBy = "producto", fetch = FetchType.LAZY) private
+	 * List<PrecioCliente> preciosCliente;
+	 */
 	
 	
 }

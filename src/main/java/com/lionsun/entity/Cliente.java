@@ -34,5 +34,29 @@ public class Cliente extends BaseEntity {
 	
 	@Column(nullable = false)
 	private Boolean activo;
+	
+	
+	// RELACIONES
 
+	/*
+	 * // Un cliente tiene muchas ventas
+	 * 
+	 * @OneToMany(mappedBy = "cliente", fetch = FetchType.LAZY) private List<Venta>
+	 * ventas;
+	 * 
+	 * // Un cliente tiene muchos pagos
+	 * 
+	 * @OneToMany(mappedBy = "cliente", fetch = FetchType.LAZY) private List<Pago>
+	 * pagos;
+	 * 
+	 * // Un cliente tiene precios personalizados por producto
+	 * 
+	 * @OneToMany(mappedBy = "cliente", fetch = FetchType.LAZY) private
+	 * List<PrecioCliente> precios;
+	 * 
+	 * // Un cliente puede tener ajustes (devoluciones, descuentos)
+	 * 
+	 * @OneToMany(mappedBy = "cliente", fetch = FetchType.LAZY) private List<Ajuste>
+	 * ajustes;
+	 */
 }
