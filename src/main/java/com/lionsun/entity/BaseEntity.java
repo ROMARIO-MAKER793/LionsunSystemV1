@@ -21,6 +21,7 @@ public abstract class BaseEntity {
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Integer id;
 	
+	
 	private LocalDateTime fechaCreacion;
 	
 	private LocalDateTime fechaActualizacion;
