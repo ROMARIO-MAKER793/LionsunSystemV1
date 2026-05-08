@@ -1,12 +1,15 @@
 package com.lionsun.entity;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -25,18 +28,20 @@ public class Venta extends BaseEntity {
 
     @Column(name = "numero_guia", nullable = false, unique = true, length = 20)
     private String numeroGuia;
-
+    
+    @Builder.Default
     @Column(nullable = false)
-    private Integer estado;
+    private Integer estado = 1;
 
     @Column(name = "estado_pago", nullable = false)
     private Integer estadoPago;
 
     @Column(nullable = false)
-    private Double total;
-
+    private BigDecimal total;
+    
+    @Builder.Default
     @Column(name = "total_pagado")
-    private Double totalPagado;
+    private BigDecimal totalPagado = BigDecimal.ZERO ;
 
     @Column(name = "fecha_operacion", nullable = false)
     private LocalDateTime fechaOperacion;
@@ -45,10 +50,10 @@ public class Venta extends BaseEntity {
     private LocalDateTime editableHasta;
 
   
-    /*
-    =========================
-    RELACIONES
-    =========================
+    
+    //=========================
+   // RELACIONES
+   // =========================
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "cliente_id", nullable = false)
@@ -61,7 +66,7 @@ public class Venta extends BaseEntity {
     @OneToMany(mappedBy = "venta")
     private List<DetalleVenta> detalles;
 
-    @OneToMany(mappedBy = "venta")
+    @OneToMany(mappedBy = "venta", fetch = FetchType.LAZY)
     private List<AplicacionPago> aplicacionesPago;
-    */
+    
 }
