@@ -4,8 +4,13 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import com.lionsun.enums.EstadoPago;
+import com.lionsun.enums.EstadoVenta;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
@@ -30,11 +35,14 @@ public class Venta extends BaseEntity {
     private String numeroGuia;
     
     @Builder.Default
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private Integer estado = 1;
+    private EstadoVenta estado = EstadoVenta.BORRADOR;
 
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
     @Column(name = "estado_pago", nullable = false)
-    private Integer estadoPago;
+    private EstadoPago estadoPago = EstadoPago.PENDIENTE;
 
     @Column(nullable = false)
     private BigDecimal total;

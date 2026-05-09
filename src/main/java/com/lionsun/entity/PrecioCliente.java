@@ -1,7 +1,6 @@
 package com.lionsun.entity;
 
-import java.time.LocalDateTime;
-
+import java.math.BigDecimal;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -27,8 +26,8 @@ import lombok.Setter;
 @Builder
 public class PrecioCliente extends BaseEntity {
 
-    @Column(name="precio",nullable = false)
-    private Double precio;
+	@Column(nullable = false, precision = 12, scale = 2)
+	private BigDecimal precio;
 
     /*
     =========================
@@ -36,15 +35,15 @@ public class PrecioCliente extends BaseEntity {
     =========================
     */
 
-    /*
+    
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "cliente_id", nullable = false)
     private Cliente cliente;
-    */
+    
 
-    /*
+    
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "producto_id", nullable = false)
     private Producto producto;
-    */
+    
 }

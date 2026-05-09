@@ -43,6 +43,7 @@ public class Producto extends BaseEntity {
 	private BigDecimal precioBase;
 	
 	@Builder.Default
+	
 	private Boolean activo = true;
 	
 	//Relaciones

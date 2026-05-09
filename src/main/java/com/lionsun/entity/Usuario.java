@@ -1,15 +1,14 @@
 package com.lionsun.entity;
 
-
-import java.time.LocalDateTime;
-
+import java.util.List;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import com.lionsun.enums.RolUsuario;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
-import jakarta.persistence.UniqueConstraint;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -34,8 +33,9 @@ public class Usuario extends BaseEntity {
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
-    @Column(name="rol",nullable = false, length = 20)
-    private String rol;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private RolUsuario rol;
 
     @Builder.Default
     @Column(name="activo",nullable = false)
@@ -47,9 +47,9 @@ public class Usuario extends BaseEntity {
     =========================
     */
 
-    /*
+    
     @OneToMany(mappedBy = "usuario", fetch = FetchType.LAZY)
     private List<Venta> ventas;
-    */
+    
 
 }

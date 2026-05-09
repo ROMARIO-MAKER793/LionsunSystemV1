@@ -2,6 +2,8 @@ package com.lionsun.entity;
 
 
 
+import java.math.BigDecimal;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -26,16 +28,16 @@ public class DetalleVenta extends BaseEntity{
 		@Column(name="cantidad",nullable = false)
 	    private Integer cantidad;
 
-	    @Column(name = "precio_unitario", nullable = false)
-	    private Double precioUnitario;
+		@Column(name = "precio_unitario", nullable = false, precision = 12, scale = 2)
+		private BigDecimal precioUnitario;
 
-	    @Column(name="subtotal",nullable = false)
-	    private Double subtotal;
+		@Column(nullable = false, precision = 12, scale = 2)
+		private BigDecimal subtotal;
 
-	    /*
-	    =========================
-	    RELACIONES
-	    =========================
+	    
+	    //=========================
+	   // RELACIONES
+	   // =========================
 
 	    @ManyToOne(fetch = FetchType.LAZY)
 	    @JoinColumn(name = "venta_id", nullable = false)
@@ -44,5 +46,5 @@ public class DetalleVenta extends BaseEntity{
 	    @ManyToOne(fetch = FetchType.LAZY)
 	    @JoinColumn(name = "producto_id", nullable = false)
 	    private Producto producto;
-	    */
+	    
 }
