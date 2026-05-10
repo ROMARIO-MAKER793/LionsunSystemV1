@@ -3,5 +3,7 @@ package com.lionsun.enums;
 public enum TipoAjuste {
 	
 	DEVOLUCION,
-	DESCUENTO
+	DESCUENTO,
+	CORRECION,
+	BONIFICACION
 }

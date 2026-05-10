@@ -2,6 +2,7 @@ package com.lionsun.entity;
 
 import java.time.LocalDateTime;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -21,10 +22,11 @@ public abstract class BaseEntity {
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Integer id;
 	
-	
-	protected LocalDateTime fechaCreacion;
-	
-	protected LocalDateTime fechaActualizacion;
+	@Column(name = "fecha_creacion", nullable = false, updatable = false)
+    protected LocalDateTime fechaCreacion;
+
+    @Column(name = "fecha_actualizacion")
+    protected LocalDateTime fechaActualizacion;
 
 	
 	@PrePersist
