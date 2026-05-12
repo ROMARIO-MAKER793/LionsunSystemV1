@@ -54,6 +54,8 @@ public class Venta extends BaseEntity {
 
     @Column(name = "editable_hasta")
     private LocalDateTime editableHasta;
+    
+    
 
   
     
