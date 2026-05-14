@@ -21,4 +21,26 @@ public class GlobalExceptionHandler {
 							 .body(errorResponse);
 		
 	}
+	
+	
+	 /*
+    ========================================
+    MANEJO DE EXCEPCIONES GENERALES
+    ========================================
+    */
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<Map<String, Object>> handleGeneralException(
+            Exception ex) {
+
+        Map<String, Object> errorResponse = Map.of(
+                "timestamp", LocalDateTime.now(),
+                "message", "Ocurrió un error interno en el servidor",
+                "status", HttpStatus.INTERNAL_SERVER_ERROR.value()
+        );
+
+        return ResponseEntity
+                .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(errorResponse);
+    }
 }

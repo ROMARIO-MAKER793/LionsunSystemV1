@@ -1,0 +1,60 @@
+package com.lionsun.mapper;
+
+import org.springframework.stereotype.Component;
+
+import com.lionsun.dto.request.VentaCreateRequest;
+import com.lionsun.dto.request.VentaUpdateRequest;
+import com.lionsun.dto.response.VentaResponse;
+import com.lionsun.entity.Venta;
+
+@Component
+public class VentaMapper {
+
+    /*
+    ========================================
+    CREATE REQUEST → ENTITY
+    ========================================
+    */
+
+    public Venta toEntity(VentaCreateRequest request) {
+
+        return Venta.builder()
+                .build();
+    }
+
+    /*
+    ========================================
+    ENTITY → RESPONSE DTO
+    ========================================
+    */
+
+    public VentaResponse toResponse(Venta venta) {
+
+        return VentaResponse.builder()
+                .id(venta.getId())
+                .numeroGuia(venta.getNumeroGuia())
+                .estado(venta.getEstado())
+                .estadoPago(venta.getEstadoPago())
+                .total(venta.getTotal())
+                .totalPagado(venta.getTotalPagado())
+                .fechaOperacion(venta.getFechaOperacion())
+                .editableHasta(venta.getEditableHasta())
+                .clienteId(venta.getCliente().getId())
+                .usuarioId(venta.getUsuario().getId())
+                .build();
+    }
+
+    /*
+    ========================================
+    UPDATE REQUEST → ENTITY EXISTENTE
+    ========================================
+    */
+
+    public void updateEntity(
+            VentaUpdateRequest request,
+            Venta venta) {
+
+        venta.setEstado(request.getEstado());
+        venta.setEstadoPago(request.getEstadoPago());
+    }
+}
