@@ -11,6 +11,13 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 	
+	
+	 /*
+    ========================================
+    MANEJO DE EXCEPCIONES GLOBALES
+    ========================================
+    */
+	
 	@ExceptionHandler(BusinessException.class)
 	public ResponseEntity<Map<String, Object>> handleBusinessException(BusinessException ex){
 		

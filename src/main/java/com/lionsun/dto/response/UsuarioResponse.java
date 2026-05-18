@@ -1,5 +1,7 @@
 package com.lionsun.dto.response;
 
+import com.lionsun.enums.RolUsuario;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -20,7 +22,7 @@ public class UsuarioResponse {
 
     private String username;
 
-    private String rol;
+    private RolUsuario rol;
 
     private Boolean activo;
 }

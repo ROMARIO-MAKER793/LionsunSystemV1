@@ -1,5 +1,7 @@
 package com.lionsun.dto.request;
 
+import com.lionsun.enums.RolUsuario;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -20,7 +22,7 @@ public class UsuarioUpdateRequest {
 
     private String password;
 
-    private String rol;
+    private RolUsuario rol;
 
     private Boolean activo;
 }

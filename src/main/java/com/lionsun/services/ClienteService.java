@@ -1,25 +1,29 @@
 package com.lionsun.services;
 
 import java.util.List;
-import com.lionsun.entity.Cliente;
+
+import com.lionsun.dto.request.ClienteCreateRequest;
+import com.lionsun.dto.request.ClienteUpdateRequest;
+import com.lionsun.dto.response.ClienteResponse;
+
 
 public interface ClienteService {
 	
-	Cliente registrarCliente(Cliente cliente);
-	
-	Cliente actualizarCliente(Integer id, Cliente cliente);
-	
-	Cliente obtenerClientePorId(Integer id);
-	
-	Cliente obtenerClientePorDocumento(String documento);
-	
-	List<Cliente> listarClientes();
-	
-	List<Cliente> listarClientesActivos();
-	
-	List<Cliente> buscarClientePorNombre(String nombre);
-	
-	void desactivarCliente(Integer id);
-	
-	void activarCliente(Integer id);
+	 ClienteResponse registrarCliente(ClienteCreateRequest request);
+
+	 ClienteResponse actualizarCliente( Integer id,ClienteUpdateRequest request);
+
+	 ClienteResponse obtenerClientePorId(Integer id);
+
+	 ClienteResponse obtenerClientePorDocumento(String documento);
+	 
+	 List<ClienteResponse> listarClientes();
+
+	 List<ClienteResponse> listarClientesActivos();
+ 
+	 List<ClienteResponse> buscarClientesPorNombre(String nombre);
+
+	 void desactivarCliente(Integer id);
+
+	 void activarCliente(Integer id);
 }
