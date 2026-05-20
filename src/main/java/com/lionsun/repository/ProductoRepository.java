@@ -21,5 +21,7 @@ public interface ProductoRepository extends JpaRepository<Producto, Integer> {
 	List<Producto> findByCategoria(CategoriaProducto categoria);
 	
 	List<Producto> findByProceso(ProcesoProducto proceso);
+	
+	List<Producto> findByNombreContainingIgnoreCase(String nombre);
 
 }
