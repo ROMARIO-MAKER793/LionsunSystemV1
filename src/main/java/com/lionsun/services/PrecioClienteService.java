@@ -1,26 +1,56 @@
 package com.lionsun.services;
 
-import java.math.BigDecimal;
+
 import java.util.List;
 import java.util.Optional;
+import com.lionsun.dto.request.PrecioClienteCreateRequest;
+import com.lionsun.dto.request.PrecioClienteUpdateRequest;
+import com.lionsun.dto.response.PrecioClienteResponse;
 
-import com.lionsun.entity.PrecioCliente;
 
 public interface PrecioClienteService {
 	
-	PrecioCliente asignarPrecioCliente(Integer clienteId, Integer productoId, BigDecimal precio);
-	
-	PrecioCliente actualizarPrecio(Integer Id, BigDecimal nuevoPrecio);
-	
-	PrecioCliente obtenerPorId(Integer id);
-	
-	Optional<PrecioCliente> obtenerPorClienteYProducto(Integer clienteId , Integer productoId);
-	
-	List<PrecioCliente> listarPorCliente(Integer clienteId);
-	
-	List<PrecioCliente> listarPorProducto(Integer productoId);
-	
-	void eliminarPrecioCliente(Integer id);
+		PrecioClienteResponse asignarPrecioCliente(
+	            PrecioClienteCreateRequest request);
+
+	    /*
+	    ========================================
+	    ACTUALIZACIÓN
+	    ========================================
+	    */
+
+	    PrecioClienteResponse actualizarPrecio(
+	            Integer id,
+	            PrecioClienteUpdateRequest request);
+
+	    /*
+	    ========================================
+	    CONSULTAS
+	    ========================================
+	    */
+
+	    PrecioClienteResponse obtenerPorId(
+	            Integer id);
+
+	    Optional<PrecioClienteResponse> obtenerPorClienteIdAndProductoId(
+	            Integer clienteId,
+	            Integer productoId);
+
+	    List<PrecioClienteResponse> listarPorCliente(
+	            Integer clienteId);
+
+	    List<PrecioClienteResponse> listarPorProducto(
+	            Integer productoId);
+
+	    /*
+	    ========================================
+	    ELIMINACIÓN LÓGICA
+	    ========================================
+	    */
+
+	    void eliminarPrecioCliente(
+	            Integer id);
+
 	
 	
 }

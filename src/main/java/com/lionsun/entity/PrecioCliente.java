@@ -46,4 +46,9 @@ public class PrecioCliente extends BaseEntity {
     @JoinColumn(name = "producto_id", nullable = false)
     private Producto producto;
     
+    
+    @Column(nullable = false)
+    @Builder.Default
+    private Boolean activo = true;
+    
 }
