@@ -29,12 +29,12 @@ import lombok.Setter;
 @Builder
 public class Pago extends BaseEntity {
 	
-	@Column(nullable = false, precision = 12, scale = 2)
-	private BigDecimal monto;
-
-	@Enumerated(EnumType.STRING)
-	@Column(nullable = false, length = 20)
-	private MetodoPago metodo;
+		@Column(nullable = false, precision = 12, scale = 2)
+		private BigDecimal monto;
+	
+		@Enumerated(EnumType.STRING)
+		@Column(nullable = false, length = 20)
+		private MetodoPago metodo;
 
 	    @Column(name = "imagen_url", length = 255)
 	    private String imagenUrl;

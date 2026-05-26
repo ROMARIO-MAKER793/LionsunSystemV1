@@ -13,7 +13,7 @@ public class DetalleVentaCreateRequest {
 	
 	private Integer cantidad;
 	
-	private Integer ProductoId;
+	private Integer productoId;
 	
 	private Integer ventaId;
 }
