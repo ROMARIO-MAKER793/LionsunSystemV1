@@ -35,6 +35,10 @@ public class Ajuste extends BaseEntity {
 
     @Column(name="descripcion",length = 255)
     private String descripcion;
+    
+    @Column(nullable = false)
+    @Builder.Default
+    private Boolean activo = true;
 
     /*
     =========================

@@ -21,4 +21,6 @@ public class AjusteUpdateRequest {
     private TipoAjuste tipo;
 
     private String descripcion;
+    
+   
 }
