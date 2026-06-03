@@ -25,6 +25,10 @@ public class AplicacionPago extends BaseEntity {
 
     @Column(name = "monto_aplicado", nullable = false, precision = 12, scale = 2)
     private BigDecimal montoAplicado;
+    
+    @Column(nullable = false)
+    @Builder.Default
+    private Boolean activo = true;
 
     /*
     ========================================

@@ -6,7 +6,7 @@ import com.lionsun.entity.AplicacionPago;
 
 public interface AplicacionPagoRepository extends JpaRepository<AplicacionPago, Integer> {
 	
-	List<AplicacionPago> findByPago(Integer pagoId);
+	List<AplicacionPago> findByPagoId(Integer pagoId);
 	
 	List<AplicacionPago> findByVentaId(Integer ventaId);
 }

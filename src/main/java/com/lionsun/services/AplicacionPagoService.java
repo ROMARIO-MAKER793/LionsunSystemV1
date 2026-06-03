@@ -2,20 +2,27 @@ package com.lionsun.services;
 
 import java.math.BigDecimal;
 import java.util.List;
-import com.lionsun.entity.AplicacionPago;
+import com.lionsun.dto.request.AplicacionPagoCreateRequest;
+import com.lionsun.dto.response.AplicacionPagoResponse;
+
 
 public interface AplicacionPagoService {
-	
-	AplicacionPago aplicarPagoAVenta(Integer pagoId, Integer ventaId, BigDecimal montoAplicado);
-	
-	List<AplicacionPago> listarPorPago(Integer pagoId);
-	
-	List<AplicacionPago> listarPorVenta(Integer ventaId);
-	
-	BigDecimal obtenerTotalAplicadoPorVenta(Integer ventaId);
-	
-	BigDecimal obtenerTotalAplicadoPorPago(Integer pagoId);
-	
-	void eliminarAplicacion(Integer id);
 
+    AplicacionPagoResponse aplicarPagoAVenta(
+            AplicacionPagoCreateRequest request);
+
+    List<AplicacionPagoResponse> listarPorPago(
+            Integer pagoId);
+
+    List<AplicacionPagoResponse> listarPorVenta(
+            Integer ventaId);
+
+    BigDecimal obtenerTotalAplicadoPorVenta(
+            Integer ventaId);
+
+    BigDecimal obtenerTotalAplicadoPorPago(
+            Integer pagoId);
+
+    void eliminarAplicacion(
+            Integer id);
 }
