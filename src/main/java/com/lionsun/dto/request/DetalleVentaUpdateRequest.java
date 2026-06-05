@@ -12,4 +12,6 @@ import lombok.NoArgsConstructor;
 public class DetalleVentaUpdateRequest {
 	
 	private Integer cantidad;
+	
+	private Integer productoId;
 }

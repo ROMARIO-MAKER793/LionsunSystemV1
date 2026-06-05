@@ -14,6 +14,6 @@ public interface UsuarioRepository  extends JpaRepository<Usuario, Integer>{
 	
 	List<Usuario> findByActivoTrue();
 	
-	List<Usuario> findbyRol(RolUsuario rol);
+	List<Usuario> findByRol(RolUsuario rol);
 
 }

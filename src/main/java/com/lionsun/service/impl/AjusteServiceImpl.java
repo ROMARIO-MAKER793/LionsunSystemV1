@@ -23,7 +23,6 @@ import lombok.RequiredArgsConstructor;
 @Service
 @Transactional
 @RequiredArgsConstructor
-
 public class AjusteServiceImpl implements AjusteService {
 	
 	

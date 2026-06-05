@@ -24,5 +24,5 @@ public class UsuarioUpdateRequest {
 
     private RolUsuario rol;
 
-    private Boolean activo;
+    //private Boolean activo;
 }

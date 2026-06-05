@@ -37,7 +37,7 @@ public abstract class BaseEntity {
 	
 	@PreUpdate
 	protected void onUpdate() {
-
+ 
 		this.fechaActualizacion = LocalDateTime.now();
 	}
 	
