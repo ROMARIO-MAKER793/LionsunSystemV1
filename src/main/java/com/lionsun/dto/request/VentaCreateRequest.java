@@ -1,5 +1,7 @@
 package com.lionsun.dto.request;
 
+import java.util.List;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -17,4 +19,6 @@ public class VentaCreateRequest {
     private Integer clienteId;
 
     private Integer usuarioId;
+    
+    private List<DetalleVentaCreateRequest> detalles;
 }

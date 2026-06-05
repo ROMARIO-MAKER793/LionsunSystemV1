@@ -58,6 +58,6 @@ public class UsuarioMapper {
         usuario.setNombre(request.getNombre());
         usuario.setUsername(request.getUsername());
         usuario.setRol(request.getRol());
-        usuario.setActivo(request.getActivo());
+        //usuario.setActivo(request.getActivo());
     }
 }

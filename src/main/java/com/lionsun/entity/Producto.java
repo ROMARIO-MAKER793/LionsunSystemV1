@@ -45,7 +45,7 @@ public class Producto extends BaseEntity {
 	@Column(nullable = false)
 	private ProcesoProducto proceso;
 	
-	@Column(nullable = false, precision = 12, scale= 2)
+	@Column( name ="precio_base",nullable = false, precision = 12, scale= 2)
 	private BigDecimal precioBase;
 	
 	@Builder.Default
