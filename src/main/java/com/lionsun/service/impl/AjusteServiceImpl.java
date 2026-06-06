@@ -12,6 +12,8 @@ import com.lionsun.entity.Ajuste;
 import com.lionsun.entity.Cliente;
 import com.lionsun.entity.Venta;
 import com.lionsun.exception.BusinessException;
+import com.lionsun.exception.ClienteNotFoundException;
+import com.lionsun.exception.VentaNotFoundException;
 import com.lionsun.mapper.AjusteMapper;
 import com.lionsun.repository.AjusteRepository;
 import com.lionsun.repository.ClienteRepository;
@@ -49,7 +51,7 @@ public class AjusteServiceImpl implements AjusteService {
 	            clienteRepository.findById(
 	                    request.getClienteId())
 	            .orElseThrow(() ->
-	                    new BusinessException(
+	                    new ClienteNotFoundException(
 	                            "Cliente no encontrado con ID: "
 	                                    + request.getClienteId()));
 
@@ -59,7 +61,7 @@ public class AjusteServiceImpl implements AjusteService {
 	        venta = ventaRepository.findById(
 	                        request.getVentaId())
 	                .orElseThrow(() ->
-	                        new BusinessException(
+	                        new VentaNotFoundException(
 	                                "Venta no encontrada con ID: "
 	                                        + request.getVentaId()));
 	    }
@@ -166,7 +168,7 @@ public class AjusteServiceImpl implements AjusteService {
 	    */
 
 	    if (clienteId == null) {
-	        throw new BusinessException(
+	        throw new ClienteNotFoundException(
 	                "El clienteId es obligatorio");
 	    }
 
@@ -201,7 +203,7 @@ public class AjusteServiceImpl implements AjusteService {
 	    */
 
 	    if (ventaId == null) {
-	        throw new BusinessException(
+	        throw new VentaNotFoundException(
 	                "El ventaId es obligatorio");
 	    }
 
@@ -236,7 +238,7 @@ public class AjusteServiceImpl implements AjusteService {
 	    */
 
 	    if (clienteId == null) {
-	        throw new BusinessException(
+	        throw new ClienteNotFoundException(
 	                "El clienteId es obligatorio");
 	    }
 

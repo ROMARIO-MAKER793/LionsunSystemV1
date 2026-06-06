@@ -10,6 +10,8 @@ import com.lionsun.entity.AplicacionPago;
 import com.lionsun.entity.Pago;
 import com.lionsun.entity.Venta;
 import com.lionsun.exception.BusinessException;
+import com.lionsun.exception.PagoNotFoundException;
+import com.lionsun.exception.VentaNotFoundException;
 import com.lionsun.mapper.AplicacionPagoMapper;
 import com.lionsun.repository.AplicacionPagoRepository;
 import com.lionsun.repository.PagoRepository;
@@ -56,7 +58,7 @@ public class AplicacionPagoServiceImpl  implements AplicacionPagoService{
 	    Pago pago = pagoRepository.findById(
 	            request.getPagoId())
 	            .orElseThrow(() ->
-	                    new BusinessException(
+	                    new PagoNotFoundException(
 	                            "No existe un pago con ID: "
 	                                    + request.getPagoId()));
 
@@ -69,7 +71,7 @@ public class AplicacionPagoServiceImpl  implements AplicacionPagoService{
 	    Venta venta = ventaRepository.findById(
 	            request.getVentaId())
 	            .orElseThrow(() ->
-	                    new BusinessException(
+	                    new VentaNotFoundException(
 	                            "No existe una venta con ID: "
 	                                    + request.getVentaId()));
 
@@ -131,7 +133,7 @@ public class AplicacionPagoServiceImpl  implements AplicacionPagoService{
 
 	    if (!pagoRepository.existsById(pagoId)) {
 
-	        throw new BusinessException(
+	        throw new PagoNotFoundException(
 	                "No existe un pago con ID: "
 	                        + pagoId);
 	    }
@@ -169,7 +171,7 @@ public class AplicacionPagoServiceImpl  implements AplicacionPagoService{
 
 	    if (!ventaRepository.existsById(ventaId)) {
 
-	        throw new BusinessException(
+	        throw new VentaNotFoundException(
 	                "No existe una venta con ID: "
 	                        + ventaId);
 	    }
@@ -207,7 +209,7 @@ public class AplicacionPagoServiceImpl  implements AplicacionPagoService{
 
 	    if (!ventaRepository.existsById(ventaId)) {
 
-	        throw new BusinessException(
+	        throw new VentaNotFoundException(
 	                "No existe una venta con ID: "
 	                        + ventaId);
 	    }
@@ -247,7 +249,7 @@ public class AplicacionPagoServiceImpl  implements AplicacionPagoService{
 
 	    if (!pagoRepository.existsById(pagoId)) {
 
-	        throw new BusinessException(
+	        throw new PagoNotFoundException(
 	                "No existe un pago con ID: "
 	                        + pagoId);
 	    }
