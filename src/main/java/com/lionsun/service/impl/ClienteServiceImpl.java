@@ -6,7 +6,6 @@ import com.lionsun.dto.request.ClienteCreateRequest;
 import com.lionsun.dto.request.ClienteUpdateRequest;
 import com.lionsun.dto.response.ClienteResponse;
 import com.lionsun.entity.Cliente;
-import com.lionsun.exception.BusinessException;
 import com.lionsun.exception.ClienteNotFoundException;
 import com.lionsun.mapper.ClienteMapper;
 import com.lionsun.repository.ClienteRepository;
