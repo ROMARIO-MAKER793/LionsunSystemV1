@@ -6,6 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import com.lionsun.enums.EstadoPago;
 import com.lionsun.enums.EstadoVenta;
 
@@ -37,4 +38,6 @@ public class VentaResponse {
     private Integer clienteId;
 
     private Integer usuarioId;
+    
+    private List<DetalleVentaResponse> detalles;
 }

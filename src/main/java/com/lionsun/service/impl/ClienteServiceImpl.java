@@ -7,6 +7,7 @@ import com.lionsun.dto.request.ClienteUpdateRequest;
 import com.lionsun.dto.response.ClienteResponse;
 import com.lionsun.entity.Cliente;
 import com.lionsun.exception.BusinessException;
+import com.lionsun.exception.ClienteNotFoundException;
 import com.lionsun.mapper.ClienteMapper;
 import com.lionsun.repository.ClienteRepository;
 import com.lionsun.services.ClienteService;
@@ -30,7 +31,7 @@ public class ClienteServiceImpl implements ClienteService  {
 		boolean existe = clienteRepository.existsByDocumento(documento);
 		
 		if(existe) {
-			throw new BusinessException("Ya existe un cliente con ese documento");
+			throw new ClienteNotFoundException("Ya existe un cliente con ese documento");
 		}
 	}
 
@@ -85,7 +86,7 @@ public class ClienteServiceImpl implements ClienteService  {
 
 	    Cliente cliente = clienteRepository.findById(id)
 	            .orElseThrow(() ->
-	                    new BusinessException(
+	                    new ClienteNotFoundException(
 	                            "Cliente no encontrado con id: " + id
 	                    )
 	            );
@@ -130,7 +131,7 @@ public class ClienteServiceImpl implements ClienteService  {
 
 	    Cliente cliente = clienteRepository.findById(id)
 	            .orElseThrow(() ->
-	                    new BusinessException(
+	                    new ClienteNotFoundException(
 	                            "Cliente no encontrado con id: " + id
 	                    )
 	            );
@@ -156,7 +157,7 @@ public class ClienteServiceImpl implements ClienteService  {
 
 	    Cliente cliente = clienteRepository.findByDocumento(documento)
 	            .orElseThrow(() ->
-	                    new BusinessException(
+	                    new ClienteNotFoundException(
 	                            "Cliente no encontrado con documento: " + documento
 	                    )
 	            );
@@ -254,7 +255,7 @@ public class ClienteServiceImpl implements ClienteService  {
 
 	    Cliente cliente = clienteRepository.findById(id)
 	            .orElseThrow(() ->
-	                    new BusinessException(
+	                    new ClienteNotFoundException(
 	                            "Cliente no encontrado con id: " + id
 	                    )
 	            );
@@ -289,7 +290,7 @@ public class ClienteServiceImpl implements ClienteService  {
 
 	    Cliente cliente = clienteRepository.findById(id)
 	            .orElseThrow(() ->
-	                    new BusinessException(
+	                    new ClienteNotFoundException(
 	                            "Cliente no encontrado con id: " + id
 	                    )
 	            );

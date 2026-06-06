@@ -11,6 +11,8 @@ import com.lionsun.dto.response.PagoResponse;
 import com.lionsun.entity.Cliente;
 import com.lionsun.entity.Pago;
 import com.lionsun.exception.BusinessException;
+import com.lionsun.exception.ClienteNotFoundException;
+import com.lionsun.exception.PagoNotFoundException;
 import com.lionsun.mapper.PagoMapper;
 import com.lionsun.repository.ClienteRepository;
 import com.lionsun.repository.PagoRepository;
@@ -48,7 +50,7 @@ public class PagoServiceImpl implements PagoService {
 	                            request.getCodigoUnico());
 
 	    if (existeCodigo) {
-	        throw new BusinessException(
+	        throw new PagoNotFoundException(
 	                "Ya existe un pago con ese código único");
 	    }
 
@@ -87,10 +89,43 @@ public class PagoServiceImpl implements PagoService {
 	    return pagoMapper.toResponse(
 	            pagoGuardado);
 	}
+	
 	@Override
-	public PagoResponse actualizarPago(Integer id, PagoUpdateRequest request) {
-		// TODO Auto-generated method stub
-		return null;
+	@Transactional
+	public PagoResponse actualizarPago(
+	        Integer id,
+	        PagoUpdateRequest request) {
+
+	    /*
+	     * ========================================
+	     * 1. Buscar pago
+	     * ========================================
+	     */
+	    Pago pago = pagoRepository.findById(id)
+	            .orElseThrow(() ->
+	                    new PagoNotFoundException(
+	                            "No existe el pago con id: " + id));
+
+	    /*
+	     * ========================================
+	     * 2. Actualizar datos editables
+	     * ========================================
+	     */
+	    pagoMapper.updateEntity(request, pago);
+
+	    /*
+	     * ========================================
+	     * 3. Guardar cambios
+	     * ========================================
+	     */
+	    Pago pagoActualizado = pagoRepository.save(pago);
+
+	    /*
+	     * ========================================
+	     * 4. Retornar response
+	     * ========================================
+	     */
+	    return pagoMapper.toResponse(pagoActualizado);
 	}
 
 	@Override
@@ -135,7 +170,7 @@ public class PagoServiceImpl implements PagoService {
 	            pagoRepository
 	                    .findByCodigoUnico(codigoUnico)
 	            .orElseThrow(() ->
-	                    new BusinessException(
+	                    new PagoNotFoundException(
 	                            "Pago no encontrado con código único: "
 	                                    + codigoUnico));
 
@@ -258,7 +293,7 @@ public class PagoServiceImpl implements PagoService {
 	    */
 
 	    if (clienteId == null) {
-	        throw new BusinessException(
+	        throw new ClienteNotFoundException(
 	                "El clienteId es obligatorio");
 	    }
 

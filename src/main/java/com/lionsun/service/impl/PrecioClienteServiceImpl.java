@@ -11,6 +11,8 @@ import com.lionsun.entity.Cliente;
 import com.lionsun.entity.PrecioCliente;
 import com.lionsun.entity.Producto;
 import com.lionsun.exception.BusinessException;
+import com.lionsun.exception.ClienteNotFoundException;
+import com.lionsun.exception.ProductoNotFoundException;
 import com.lionsun.mapper.PrecioClienteMapper;
 import com.lionsun.repository.ClienteRepository;
 import com.lionsun.repository.PrecioClienteRepository;
@@ -42,7 +44,7 @@ public class PrecioClienteServiceImpl implements PrecioClienteService {
 	        Cliente cliente = clienteRepository.findById(
 	                request.getClienteId())
 	                .orElseThrow(() ->
-	                        new BusinessException(
+	                        new ClienteNotFoundException(
 	                                "Cliente no encontrado"));
 
 	        /*
@@ -54,7 +56,7 @@ public class PrecioClienteServiceImpl implements PrecioClienteService {
 	        Producto producto = productoRepository.findById(
 	                request.getProductoId())
 	                .orElseThrow(() ->
-	                        new BusinessException(
+	                        new ProductoNotFoundException(
 	                                "Producto no encontrado"));
 
 	        /*

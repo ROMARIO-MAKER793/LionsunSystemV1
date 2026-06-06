@@ -10,6 +10,12 @@ import com.lionsun.entity.Venta;
 @Component
 public class VentaMapper {
 
+    private final DetalleVentaMapper detalleVentaMapper;
+
+    VentaMapper(DetalleVentaMapper detalleVentaMapper) {
+        this.detalleVentaMapper = detalleVentaMapper;
+    }
+
     /*
     ========================================
     CREATE REQUEST → ENTITY
@@ -42,6 +48,8 @@ public class VentaMapper {
                 .editableHasta(venta.getEditableHasta())
                 .clienteId(venta.getCliente().getId())
                 .usuarioId(venta.getUsuario().getId())
+                .detalles(venta.getDetalles().stream().map(detalleVentaMapper::toResponse)
+                .toList())
                 .build();
     }
 
