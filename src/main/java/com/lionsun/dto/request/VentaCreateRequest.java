@@ -20,5 +20,7 @@ public class VentaCreateRequest {
 
     private Integer usuarioId;
     
+    private String numeroGuia;
+    
     private List<DetalleVentaCreateRequest> detalles;
 }

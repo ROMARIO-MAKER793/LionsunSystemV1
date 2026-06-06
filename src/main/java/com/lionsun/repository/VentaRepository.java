@@ -19,5 +19,7 @@ public interface VentaRepository extends JpaRepository<Venta, Integer>{
 	List<Venta> findByEstadoPago(EstadoPago estadoPago);
 	
 	List<Venta> findByFechaOperacionBetween(LocalDateTime inicio, LocalDateTime fin);
+	
+	List<Venta> findByClienteId(Integer clienteId);
 
 }

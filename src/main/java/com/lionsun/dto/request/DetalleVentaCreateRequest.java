@@ -15,5 +15,5 @@ public class DetalleVentaCreateRequest {
 	
 	private Integer productoId;
 	
-	private Integer ventaId;
+	
 }

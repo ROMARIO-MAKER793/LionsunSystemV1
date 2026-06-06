@@ -41,5 +41,5 @@ public interface VentaService {
             Integer ventaId,
             EstadoPago estadoPago);
 
-    VentaResponse anularVenta(Integer ventaId);
+    void anularVenta(Integer ventaId);
 }

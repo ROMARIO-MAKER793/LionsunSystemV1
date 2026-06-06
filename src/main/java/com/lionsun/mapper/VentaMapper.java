@@ -19,6 +19,7 @@ public class VentaMapper {
     public Venta toEntity(VentaCreateRequest request) {
 
         return Venta.builder()
+        		.numeroGuia(request.getNumeroGuia())
                 .build();
     }
 
@@ -54,7 +55,16 @@ public class VentaMapper {
             VentaUpdateRequest request,
             Venta venta) {
 
-        venta.setEstado(request.getEstado());
-        venta.setEstadoPago(request.getEstadoPago());
+        if (request.getNumeroGuia() != null) {
+            venta.setNumeroGuia(request.getNumeroGuia());
+        }
+
+        if (request.getEstado() != null) {
+            venta.setEstado(request.getEstado());
+        }
+
+        if (request.getEstadoPago() != null) {
+            venta.setEstadoPago(request.getEstadoPago());
+        }
     }
 }
