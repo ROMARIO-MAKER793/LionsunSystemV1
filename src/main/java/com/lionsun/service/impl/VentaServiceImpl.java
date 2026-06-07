@@ -117,6 +117,8 @@ public class VentaServiceImpl implements VentaService {
 	    */
 
 	    BigDecimal totalVenta = BigDecimal.ZERO;
+	    
+	    List<DetalleVenta> detallesVenta = new ArrayList<>();
 
 	    for (DetalleVentaCreateRequest detalleRequest : request.getDetalles()) {
 
@@ -149,6 +151,7 @@ public class VentaServiceImpl implements VentaService {
 	                .build();
 
 	        detalleVentaRepository.save(detalle);
+	        detallesVenta.add(detalle);
 
 	        totalVenta = totalVenta.add(subtotal);
 	    }
@@ -160,8 +163,12 @@ public class VentaServiceImpl implements VentaService {
 	    */
 
 	    venta.setTotal(totalVenta);
+	    
+	    venta.setDetalles(detallesVenta);
 
 	    venta = ventaRepository.save(venta);
+	    
+	    
 
 	    /*
 	    ==========================================

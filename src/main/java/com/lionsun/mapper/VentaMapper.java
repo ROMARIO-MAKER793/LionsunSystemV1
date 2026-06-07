@@ -1,5 +1,7 @@
 package com.lionsun.mapper;
 
+import java.util.List;
+
 import org.springframework.stereotype.Component;
 
 import com.lionsun.dto.request.VentaCreateRequest;
@@ -48,7 +50,7 @@ public class VentaMapper {
                 .editableHasta(venta.getEditableHasta())
                 .clienteId(venta.getCliente().getId())
                 .usuarioId(venta.getUsuario().getId())
-                .detalles(venta.getDetalles().stream().map(detalleVentaMapper::toResponse)
+                .detalles(venta.getDetalles() == null? List.of():venta.getDetalles().stream().map(detalleVentaMapper::toResponse)
                 .toList())
                 .build();
     }

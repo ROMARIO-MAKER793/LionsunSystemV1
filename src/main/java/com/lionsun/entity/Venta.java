@@ -2,6 +2,7 @@ package com.lionsun.entity;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import com.lionsun.enums.EstadoPago;
 import com.lionsun.enums.EstadoVenta;
@@ -70,9 +71,10 @@ public class Venta extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "usuario_id", nullable = false)
     private Usuario usuario;
-
+    
+    @Builder.Default
     @OneToMany(mappedBy = "venta")
-    private List<DetalleVenta> detalles;
+    private List<DetalleVenta> detalles = new ArrayList<>();
 
     @OneToMany(mappedBy = "venta", fetch = FetchType.LAZY)
     private List<AplicacionPago> aplicacionesPago;
