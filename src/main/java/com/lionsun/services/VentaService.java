@@ -1,6 +1,6 @@
 package com.lionsun.services;
 
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import com.lionsun.dto.request.VentaCreateRequest;
@@ -21,13 +21,13 @@ public interface VentaService {
 
     List<VentaResponse> listarVentasPorCliente(Integer clienteId);
 
-    List<VentaResponse> listarVentasPorEstado(EstadoVenta estado);
+    List<VentaResponse> listarVentasPorEstadoVenta(EstadoVenta estado);
 
     List<VentaResponse> listarVentasPorEstadoPago(EstadoPago estadoPago);
 
     List<VentaResponse> listarVentasPorFecha(
-            LocalDate fechaInicio,
-            LocalDate fechaFin);
+            LocalDateTime fechaInicio,
+            LocalDateTime fechaFin);
 
     VentaResponse actualizarVenta(
             Integer ventaId,

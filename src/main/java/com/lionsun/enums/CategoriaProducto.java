@@ -4,6 +4,6 @@ public enum CategoriaProducto {
 	
 	VARON,
 	DAMA,
-	NINO,
-	NINA,
+	NIÑO,
+	NIÑA,
 }

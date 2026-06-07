@@ -1,7 +1,6 @@
 package com.lionsun.service.impl;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -289,7 +288,7 @@ public class VentaServiceImpl implements VentaService {
 
 	@Override
 	@Transactional(readOnly = true)
-	public List<VentaResponse> listarVentasPorEstado(
+	public List<VentaResponse> listarVentasPorEstadoVenta(
 	        EstadoVenta estado) {
 
 	    /*
@@ -340,20 +339,10 @@ public class VentaServiceImpl implements VentaService {
 	@Override
 	@Transactional(readOnly = true)
 	public List<VentaResponse> listarVentasPorFecha(
-	        LocalDate fechaInicio,
-	        LocalDate fechaFin) {
+	        LocalDateTime fechaInicio,
+	        LocalDateTime fechaFin) {
 
-	    /*
-	    ========================================
-	    CONVERTIR A RANGO DE FECHAS
-	    ========================================
-	    */
-
-	    LocalDateTime inicio =
-	            fechaInicio.atStartOfDay();
-
-	    LocalDateTime fin =
-	            fechaFin.atTime(23, 59, 59);
+	   
 
 	    /*
 	    ========================================
@@ -363,8 +352,8 @@ public class VentaServiceImpl implements VentaService {
 
 	    List<Venta> ventas =
 	            ventaRepository.findByFechaOperacionBetween(
-	                    inicio,
-	                    fin);
+	                    fechaInicio,
+	                    fechaFin);
 
 	    /*
 	    ========================================
@@ -516,72 +505,62 @@ public class VentaServiceImpl implements VentaService {
 
 	    /*
 	     * ========================================
-	     * 6. Eliminar detalles actuales
+	     * 6. Actualizar detalles (solo si llegaron)
 	     * ========================================
 	     */
-	    detalleVentaRepository.deleteAll(
-	            venta.getDetalles());
+	    if (request.getDetalles() != null
+	            && !request.getDetalles().isEmpty()) {
 
-	    venta.getDetalles().clear();
+	        detalleVentaRepository.deleteAll(
+	                venta.getDetalles());
 
-	    /*
-	     * ========================================
-	     * 7. Crear nuevos detalles
-	     * ========================================
-	     */
-	    BigDecimal totalVenta = BigDecimal.ZERO;
+	        venta.getDetalles().clear();
 
-	    List<DetalleVenta> nuevosDetalles = new ArrayList<>();
+	        BigDecimal totalVenta = BigDecimal.ZERO;
 
-	    for (DetalleVentaCreateRequest detalleRequest
-	            : request.getDetalles()) {
+	        List<DetalleVenta> nuevosDetalles = new ArrayList<>();
 
-	        Producto producto = productoRepository.findById(
-	                detalleRequest.getProductoId())
-	                .orElseThrow(() ->
-	                        new ProductoNotFoundException(
-	                                "Producto no encontrado"));
+	        for (DetalleVentaCreateRequest detalleRequest
+	                : request.getDetalles()) {
 
-	        BigDecimal precioUnitario =
-	                precioClienteRepository
-	                        .findByClienteIdAndProductoId(
-	                                venta.getCliente().getId(),
-	                                producto.getId())
-	                        .map(PrecioCliente::getPrecio)
-	                        .orElse(producto.getPrecioBase());
+	            Producto producto = productoRepository.findById(
+	                    detalleRequest.getProductoId())
+	                    .orElseThrow(() ->
+	                            new ProductoNotFoundException(
+	                                    "Producto no encontrado"));
 
-	        BigDecimal subtotal =
-	                precioUnitario.multiply(
-	                        BigDecimal.valueOf(
-	                                detalleRequest.getCantidad()));
+	            BigDecimal precioUnitario =
+	                    precioClienteRepository
+	                            .findByClienteIdAndProductoId(
+	                                    venta.getCliente().getId(),
+	                                    producto.getId())
+	                            .map(PrecioCliente::getPrecio)
+	                            .orElse(producto.getPrecioBase());
 
-	        DetalleVenta detalle = DetalleVenta.builder()
-	                .venta(venta)
-	                .producto(producto)
-	                .cantidad(detalleRequest.getCantidad())
-	                .precioUnitario(precioUnitario)
-	                .subtotal(subtotal)
-	                .build();
+	            BigDecimal subtotal =
+	                    precioUnitario.multiply(
+	                            BigDecimal.valueOf(
+	                                    detalleRequest.getCantidad()));
 
-	        nuevosDetalles.add(detalle);
+	            DetalleVenta detalle = DetalleVenta.builder()
+	                    .venta(venta)
+	                    .producto(producto)
+	                    .cantidad(detalleRequest.getCantidad())
+	                    .precioUnitario(precioUnitario)
+	                    .subtotal(subtotal)
+	                    .build();
 
-	        totalVenta = totalVenta.add(subtotal);
+	            nuevosDetalles.add(detalle);
+
+	            totalVenta = totalVenta.add(subtotal);
+	        }
+
+	        detalleVentaRepository.saveAll(
+	                nuevosDetalles);
+
+	        venta.setDetalles(nuevosDetalles);
+	        venta.setTotal(totalVenta);
 	    }
-
-	    /*
-	     * ========================================
-	     * 8. Guardar nuevos detalles
-	     * ========================================
-	     */
-	    detalleVentaRepository.saveAll(
-	            nuevosDetalles);
-
-	    /*
-	     * ========================================
-	     * 9. Actualizar total
-	     * ========================================
-	     */
-	    venta.setTotal(totalVenta);
 
 	    /*
 	     * ========================================
