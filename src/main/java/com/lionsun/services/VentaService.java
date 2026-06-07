@@ -28,18 +28,25 @@ public interface VentaService {
     List<VentaResponse> listarVentasPorFecha(
             LocalDateTime fechaInicio,
             LocalDateTime fechaFin);
-
+    
+    
     VentaResponse actualizarVenta(
             Integer ventaId,
             VentaUpdateRequest request);
-
+    
+    //Metodos que se usaran en la V2
     VentaResponse actualizarEstadoVenta(
             Integer ventaId,
             EstadoVenta estado);
-
+    
+    
+    //Metodos que se usaran en la V2
     VentaResponse actualizarEstadoPago(
             Integer ventaId,
             EstadoPago estadoPago);
-
+    
+    VentaResponse confirmarVenta(Integer ventaId);
+   
+    VentaResponse cancelarVenta(Integer ventaId);
     void anularVenta(Integer ventaId);
 }

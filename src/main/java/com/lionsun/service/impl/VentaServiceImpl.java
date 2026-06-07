@@ -619,7 +619,9 @@ public class VentaServiceImpl implements VentaService {
 	    return ventaMapper.toResponse(
 	            ventaActualizada);
 	}
-
+	
+	
+	//Metodo que no se usara para esta v1
 	@Override
 	@Transactional
 	public void anularVenta(Integer ventaId) {
@@ -658,6 +660,48 @@ public class VentaServiceImpl implements VentaService {
 	     * ========================================
 	     */
 	    ventaRepository.save(venta);
+	}
+
+	@Override
+	public VentaResponse confirmarVenta(Integer ventaId) {
+		
+		  Venta venta = ventaRepository.findById(ventaId)
+		            .orElseThrow(() ->
+		                    new VentaNotFoundException(
+		                            "No existe la venta con id: " + ventaId));
+
+		    if (venta.getEstado() != EstadoVenta.BORRADOR) {
+
+		        throw new BusinessException(
+		                "Solo se pueden confirmar ventas en BORRADOR");
+		    }
+
+		    venta.setEstado(EstadoVenta.CONFIRMADA);
+
+		    venta = ventaRepository.save(venta);
+
+		    return ventaMapper.toResponse(venta);
+	}
+
+	@Override
+	public VentaResponse cancelarVenta(Integer ventaId) {
+		
+		Venta venta = ventaRepository.findById(ventaId)
+	            .orElseThrow(() ->
+	                    new VentaNotFoundException(
+	                            "No existe la venta con id: " + ventaId));
+
+	    if (venta.getEstado() != EstadoVenta.BORRADOR) {
+
+	        throw new BusinessException(
+	                "Solo se pueden cancelar ventas en BORRADOR");
+	    }
+
+	    venta.setEstado(EstadoVenta.CANCELADA);
+
+	    venta = ventaRepository.save(venta);
+
+	    return ventaMapper.toResponse(venta);
 	}
 	
 

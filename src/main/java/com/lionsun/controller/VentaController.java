@@ -2,9 +2,9 @@ package com.lionsun.controller;
 
 import java.time.LocalDateTime;
 import java.util.List;
-
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -103,10 +103,30 @@ public class VentaController {
 		return ResponseEntity.ok(response);
 	}
 	
+	// Buscar una guia por su numero de Guia y ver sus detalles
+	@GetMapping("/guia/{numeroGuia}")
+	public ResponseEntity<VentaResponse> obtenerVentaPorNumeroGuia(@PathVariable String numeroGuia){
+		
+		return ResponseEntity.ok(ventaService.obtenerVentaPorNumeroGuia(numeroGuia));
+	}
 	
+	//Cambiar el estado de borrador a confirmado
+	@PatchMapping("/{id}/confirmar")
+	public ResponseEntity<VentaResponse> confirmarVenta(
+	        @PathVariable Integer id) {
+
+	    return ResponseEntity.ok(
+	            ventaService.confirmarVenta(id));
+	}
 	
-	
-	
+	//Cambiar el estado de borrador a cancelado
+	@PatchMapping("/{id}/cancelar")
+	public ResponseEntity<VentaResponse> cancelarVenta(
+	        @PathVariable Integer id) {
+
+	    return ResponseEntity.ok(
+	            ventaService.cancelarVenta(id));
+	}
 	
 	
 	
