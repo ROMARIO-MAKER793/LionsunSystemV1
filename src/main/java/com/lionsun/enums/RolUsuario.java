@@ -2,6 +2,6 @@ package com.lionsun.enums;
 
 public enum RolUsuario {
 	
-	ADMIN,
+	ADMINISTRADOR,
 	VENDEDOR
 }
