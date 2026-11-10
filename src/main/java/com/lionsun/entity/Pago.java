@@ -27,7 +27,8 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class Pago extends BaseEntity {
+public class
+Pago extends BaseEntity {
 	
 		@Column(nullable = false, precision = 12, scale = 2)
 		private BigDecimal monto;

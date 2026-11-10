@@ -24,7 +24,7 @@ import lombok.RequiredArgsConstructor;
 @RestController
 @RequestMapping("/api/ventas")
 @RequiredArgsConstructor
-public class VentaController {
+public class 	VentaController {
 	
 	private final VentaService ventaService;
 	
