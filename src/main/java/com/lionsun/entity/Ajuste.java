@@ -1,5 +1,7 @@
 package com.lionsun.entity;
 
+import com.lionsun.clientes.entity.Cliente;
+
 import java.math.BigDecimal;
 import com.lionsun.enums.TipoAjuste;
 import jakarta.persistence.Column;

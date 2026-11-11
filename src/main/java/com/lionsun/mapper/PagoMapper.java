@@ -5,7 +5,7 @@ import org.springframework.stereotype.Component;
 import com.lionsun.dto.request.PagoCreateRequest;
 import com.lionsun.dto.request.PagoUpdateRequest;
 import com.lionsun.dto.response.PagoResponse;
-import com.lionsun.entity.Cliente;
+import com.lionsun.clientes.entity.Cliente;
 import com.lionsun.entity.Pago;
 
 @Component

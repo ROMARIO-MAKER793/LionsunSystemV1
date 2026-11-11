@@ -118,15 +118,18 @@ class LionsunSystemV1ApplicationIT {
         return client.send(builder.POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
     @Test @Order(1) void flywayMigratesV1AndV2AndHibernateValidatesOnlyActiveSlice() throws Exception {
-        assertEquals(Set.of("usuarioRepository", "customerRepository", "operacionRepository", "historialCambioRepository"),
+        assertEquals(Set.of("usuarioRepository", "clienteRepository", "operacionRepository", "historialCambioRepository"),
                 context.getBeansOfType(org.springframework.data.repository.Repository.class).keySet());
+        assertEquals(1, context.getBeansOfType(com.lionsun.clientes.service.ClienteService.class).size());
+        assertTrue(org.springframework.aop.support.AopUtils.isAopProxy(
+                context.getBean(com.lionsun.clientes.service.ClienteService.class)));
         assertEquals(1, context.getBeansOfType(com.lionsun.operaciones.service.EjecutorOperacion.class).size());
         assertEquals(1, context.getBeansOfType(com.lionsun.configuracion.ConfiguracionPersistencia.class).size());
         assertEquals(1, context.getBeansOfType(com.lionsun.configuracion.ConfiguracionSeguridad.class).size());
         assertEquals(1, context.getBeansOfType(com.lionsun.configuracion.ConfiguracionReloj.class).size());
         assertEquals(1, context.getBeansOfType(org.springframework.security.web.SecurityFilterChain.class).size());
         assertEquals("validate", context.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto"));
-        assertEquals(Set.of(Usuario.class, com.lionsun.entity.Cliente.class, com.lionsun.operaciones.entity.Operacion.class, com.lionsun.auditoria.entity.HistorialCambio.class), context.getBean(EntityManagerFactory.class).getMetamodel()
+        assertEquals(Set.of(Usuario.class, com.lionsun.clientes.entity.Cliente.class, com.lionsun.operaciones.entity.Operacion.class, com.lionsun.auditoria.entity.HistorialCambio.class), context.getBean(EntityManagerFactory.class).getMetamodel()
                 .getEntities().stream().map(entity -> entity.getJavaType()).collect(java.util.stream.Collectors.toSet()));
         try (var connection = connection(); var statement = connection.createStatement();
                 var result = statement.executeQuery("SELECT version, success FROM dbo.flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank")) {
@@ -184,7 +187,8 @@ class LionsunSystemV1ApplicationIT {
     @Test @Order(6) void legacyFinancialEndpointsAndServicesAreAbsent() throws Exception {
         var mappings = context.getBean("requestMappingHandlerMapping", RequestMappingHandlerMapping.class);
         assertTrue(mappings.getHandlerMethods().values().stream().allMatch(handler ->
-                handler.getBeanType().getName().startsWith("com.lionsun.f1.") || handler.getBeanType().getName().startsWith("com.lionsun.f2.")
+                handler.getBeanType().getName().startsWith("com.lionsun.f1.")
+                || handler.getBeanType().equals(com.lionsun.clientes.controller.ClienteController.class)
                 || handler.getBeanType().getName().startsWith("org.springframework.boot.")));
         assertFalse(context.containsBean("ventaServiceImpl")); assertFalse(context.containsBean("pagoRepository"));
         for (String path : List.of("/api/ventas", "/api/pagos", "/ventas", "/pagos", "/api/usuarios"))
@@ -414,7 +418,108 @@ class LionsunSystemV1ApplicationIT {
         assertTrue(current.get("activo").asBoolean()); assertEquals(4,current.get("version").asInt());
         assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.historial_cambio h JOIN dbo.operacion o ON o.id=h.operacion_id JOIN dbo.usuario u ON u.id=o.actor_id WHERE h.cliente_id="+customerId+" AND o.tipo='CREAR_CLIENTE' AND u.username='seller.test' AND h.antes_json IS NULL"));
         assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.historial_cambio h JOIN dbo.operacion o ON o.id=h.operacion_id JOIN dbo.usuario u ON u.id=o.actor_id WHERE h.cliente_id="+customerId+" AND o.clave_idempotencia='edit-one' AND u.username='new.seller' AND o.motivo=N'Correccion' AND JSON_VALUE(h.antes_json,'$.nombre')=N'Niño Álvarez' AND JSON_VALUE(h.despues_json,'$.nombre')=N'Editado por otro vendedor'"));
-    }    @AfterAll void stop() {
+    }
+
+    private int crearClienteBusqueda(String nombre, String documento, String key) throws Exception {
+        var body = new HashMap<String, Object>();
+        body.put("nombre", nombre);
+        if (documento != null) body.put("documento", documento);
+        var response = customer("POST", "/api/clientes", json.writeValueAsString(body), "seller.test", key, true);
+        assertEquals(201, response.statusCode(), response.body());
+        return json.readTree(response.body()).get("cliente").get("id").asInt();
+    }
+
+    private String rutaBusqueda(String nombre, String dni) {
+        var parameters = new ArrayList<String>();
+        if (nombre != null) parameters.add("nombre=" + URLEncoder.encode(nombre, StandardCharsets.UTF_8));
+        if (dni != null) parameters.add("dni=" + URLEncoder.encode(dni, StandardCharsets.UTF_8));
+        return "/api/clientes" + (parameters.isEmpty() ? "" : "?" + String.join("&", parameters));
+    }
+
+    private List<Integer> idsClientes(String path, String username) throws Exception {
+        var response = get(path, username, password);
+        assertEquals(200, response.statusCode(), response.body());
+        var body = json.readTree(response.body());
+        assertTrue(body.isArray(), response.body());
+        var ids = new ArrayList<Integer>();
+        for (var item : body) ids.add(item.get("id").asInt());
+        return ids;
+    }
+
+    @Test @Order(14)
+    void busquedasNombreDocumentoAndIncluyenInactivosYRespetanPermisos() throws Exception {
+        int maria = crearClienteBusqueda("C4 MARIA", "00012345", "c4-maria");
+        int marco = crearClienteBusqueda("C4 MARCO", "0012345", "c4-marco");
+        int marta = crearClienteBusqueda("C4 MARTA", "00012345", "c4-marta");
+        int lucia = crearClienteBusqueda("C4 Lucía", "00012345", "c4-lucia");
+        var state = customer("PATCH", "/api/clientes/" + marta + "/estado",
+                "{\"activo\":false,\"version\":0,\"motivo\":\"Prueba de búsqueda de inactivos\"}",
+                "admin.test", "c4-marta-inactiva", true);
+        assertEquals(200, state.statusCode(), state.body());
+
+        var names = List.of(maria, marco, marta);
+        assertEquals(names, idsClientes(rutaBusqueda("MAR", null), "seller.test"));
+        assertEquals(names, idsClientes(rutaBusqueda("mar", null), "admin.test"));
+        assertEquals(names, idsClientes(rutaBusqueda("mAr", null), "seller.test"));
+        assertEquals(List.of(maria, marta, lucia), idsClientes(rutaBusqueda(null, "00012345"), "seller.test"));
+        assertEquals(List.of(maria, marta, lucia), idsClientes(rutaBusqueda(null, "00012345"), "admin.test"));
+        assertEquals(List.of(marco), idsClientes(rutaBusqueda(null, "0012345"), "seller.test"));
+        assertTrue(idsClientes(rutaBusqueda(null, "12345"), "seller.test").isEmpty());
+        assertTrue(idsClientes(rutaBusqueda(null, "000123"), "admin.test").isEmpty());
+        assertEquals(List.of(maria, marta), idsClientes(rutaBusqueda("mar", "00012345"), "seller.test"));
+        assertEquals(List.of(marco), idsClientes(rutaBusqueda("mar", "0012345"), "admin.test"));
+        assertTrue(idsClientes(rutaBusqueda("Lucía", "0012345"), "seller.test").isEmpty());
+        assertFalse(json.readTree(get(rutaBusqueda("MARTA", "00012345"), "seller.test", password).body())
+                .get(0).get("activo").asBoolean());
+        assertEquals(401, get(rutaBusqueda("MAR", "00012345"), null, null).statusCode());
+    }
+
+    @Test @Order(15)
+    void busquedasPaginadasYListadoSinFiltrosConservanElContrato() throws Exception {
+        int first = crearClienteBusqueda("C4 PAGE C", "C4-PAGE", "c4-page-c");
+        int second = crearClienteBusqueda("C4 PAGE A", "C4-PAGE", "c4-page-a");
+        int third = crearClienteBusqueda("C4 PAGE B", "C4-PAGE", "c4-page-b");
+        String path = rutaBusqueda("C4 PAGE", null);
+        assertEquals(List.of(first, second, third), idsClientes(path, "seller.test"));
+        assertEquals(List.of(first), idsClientes(path + "&page=0&size=1", "seller.test"));
+        assertEquals(List.of(second), idsClientes(path + "&page=1&size=1", "admin.test"));
+        assertEquals(List.of(third), idsClientes(path + "&page=2&size=1", "seller.test"));
+        assertTrue(idsClientes(path + "&page=3&size=1", "seller.test").isEmpty());
+        assertEquals(List.of(first, second, third), idsClientes(path + "&size=100", "admin.test"));
+        assertEquals(idsClientes(path, "seller.test"), idsClientes(path, "seller.test"));
+        assertEquals(List.of(first, second, third),
+                idsClientes(rutaBusqueda("  C4 PAGE\u2003", " C4-PAGE "), "seller.test"));
+        assertEquals(List.of(first, second, third), idsClientes(rutaBusqueda(" ", "C4-PAGE"), "admin.test"));
+        for (String invalid : List.of("&page=-1", "&size=0", "&size=101"))
+            assertEquals(400, get(path + invalid, "seller.test", password).statusCode());
+
+        var withoutFilters = get("/api/clientes?page=0&size=100", "seller.test", password);
+        assertEquals(200, withoutFilters.statusCode());
+        assertEquals(withoutFilters.body(), get(rutaBusqueda("", "") + "&page=0&size=100", "seller.test", password).body());
+        assertEquals(withoutFilters.body(), get(rutaBusqueda(" \u2003", " ") + "&page=0&size=100", "admin.test", password).body());
+        assertEquals(get("/api/clientes", "seller.test", password).body(),
+                get("/api/clientes?page=0&size=50", "seller.test", password).body());
+        var expected = new ArrayList<Integer>();
+        try (var connection = connection(); var statement = connection.createStatement();
+                var rows = statement.executeQuery("SELECT TOP(100) id FROM dbo.cliente ORDER BY id")) {
+            while (rows.next()) expected.add(rows.getInt(1));
+        }
+        assertEquals(expected, idsClientes("/api/clientes?page=0&size=100", "seller.test"));
+    }
+
+    @Test @Order(16)
+    void busquedasTratanTextoEspecialYDocumentosComoLiterales() throws Exception {
+        int literal = crearClienteBusqueda("C4 Oferta 50%_[", "00ABC-7", "c4-literal");
+        crearClienteBusqueda("C4 Oferta 500X", null, "c4-sin-comodines");
+        int apostrophe = crearClienteBusqueda("C4 O'Connor", "C4' OR 1=1--", "c4-apostrofe");
+        assertEquals(List.of(literal), idsClientes(rutaBusqueda("50%_[", null), "seller.test"));
+        assertEquals(List.of(literal), idsClientes(rutaBusqueda(null, "00ABC-7"), "admin.test"));
+        assertEquals(List.of(apostrophe), idsClientes(rutaBusqueda("O'Connor", null), "seller.test"));
+        assertEquals(List.of(apostrophe), idsClientes(rutaBusqueda(null, "C4' OR 1=1--"), "admin.test"));
+        assertTrue(idsClientes(rutaBusqueda(null, "x' OR 1=1--"), "seller.test").isEmpty());
+    }
+
+    @AfterAll void stop() {
         try { if (context != null) context.close(); }
         finally {
             if (capability != null) ContainerOnlyDriver.revoke(capability);

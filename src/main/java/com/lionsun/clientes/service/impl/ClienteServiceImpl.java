@@ -1,13 +1,20 @@
-package com.lionsun.f2;
+package com.lionsun.clientes.service.impl;
 
 import com.lionsun.auditoria.entity.HistorialCambio;
 import com.lionsun.auditoria.repository.HistorialCambioRepository;
 import com.lionsun.operaciones.entity.Operacion;
 import com.lionsun.operaciones.service.ComandoCanonico;
 import com.lionsun.operaciones.service.EjecutorOperacion;
-import com.lionsun.entity.Cliente;
+import com.lionsun.clientes.dto.CambiarEstadoClienteRequest;
+import com.lionsun.clientes.dto.ClienteResponse;
+import com.lionsun.clientes.dto.CrearClienteRequest;
+import com.lionsun.clientes.dto.EditarClienteRequest;
+import com.lionsun.clientes.dto.ReciboClienteResponse;
+import com.lionsun.clientes.entity.Cliente;
+import com.lionsun.clientes.mapper.ClienteMapper;
+import com.lionsun.clientes.repository.ClienteRepository;
+import com.lionsun.clientes.service.ClienteService;
 import com.lionsun.repository.UsuarioRepository;
-import jakarta.validation.constraints.*;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -25,45 +32,27 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Service
 @PreAuthorize("hasAnyRole('VENDEDOR','ADMINISTRADOR')")
-public class CustomerService {
-    public record Create(@NotBlank @Size(max = 100) String nombre,
-                         @Size(max = 20) String documento,
-                         @Size(max = 20) String telefono,
-                         @Size(max = 150) String direccion) {}
-
-    public record Edit(@NotBlank @Size(max = 100) String nombre,
-                       @Size(max = 20) String documento,
-                       @Size(max = 20) String telefono,
-                       @Size(max = 150) String direccion,
-                       @NotNull @PositiveOrZero Long version,
-                       @NotBlank @Size(max = 1000) String motivo) {}
-
-    public record State(@NotNull Boolean activo,
-                        @NotNull @PositiveOrZero Long version,
-                        @NotBlank @Size(max = 1000) String motivo) {}
-
-    public record View(Integer id, String nombre, String documento, String telefono, String direccion,
-                       Boolean activo, Long version, Instant creadoEn, Instant actualizadoEn) {}
-
-    public record Receipt(int contrato, Integer operacionId, View cliente) {}
-
-    private final CustomerRepository customers;
+public class ClienteServiceImpl implements ClienteService {
+    private final ClienteRepository customers;
     private final HistorialCambioRepository history;
     private final UsuarioRepository users;
     private final EjecutorOperacion executor;
     private final Clock clock;
+    private final ClienteMapper mapper;
     private final JsonMapper json = JsonMapper.builder().build();
 
-    public CustomerService(CustomerRepository customers, HistorialCambioRepository history, UsuarioRepository users,
-                           EjecutorOperacion executor, Clock clock) {
+    public ClienteServiceImpl(ClienteRepository customers, HistorialCambioRepository history, UsuarioRepository users,
+                              EjecutorOperacion executor, Clock clock, ClienteMapper mapper) {
         this.customers = customers;
         this.history = history;
         this.users = users;
         this.executor = executor;
         this.clock = clock;
+        this.mapper = mapper;
     }
 
-    public String create(String key, Create request) {
+    @Override
+    public String crear(String key, CrearClienteRequest request) {
         String name = required(request.nombre());
         String document = text(request.documento());
         String phone = text(request.telefono());
@@ -77,7 +66,8 @@ public class CustomerService {
                 });
     }
 
-    public String edit(Integer id, String key, Edit request) {
+    @Override
+    public String editar(Integer id, String key, EditarClienteRequest request) {
         String name = required(request.nombre());
         String document = text(request.documento());
         String phone = text(request.telefono());
@@ -87,7 +77,7 @@ public class CustomerService {
                 ComandoCanonico.hash("EDITAR_CLIENTE", id, request.version(), name, document, phone, address, reason),
                 reason, operation -> {
                     var customer = locked(id, request.version());
-                    String before = json.writeValueAsString(view(customer));
+                    String before = json.writeValueAsString(mapper.toResponse(customer));
                     customer.setNombre(name);
                     customer.setDocumento(document);
                     customer.setTelefono(phone);
@@ -99,13 +89,14 @@ public class CustomerService {
     }
 
     @PreAuthorize("hasRole('ADMINISTRADOR')")
-    public String state(Integer id, String key, State request) {
+    @Override
+    public String cambiarEstado(Integer id, String key, CambiarEstadoClienteRequest request) {
         String reason = required(request.motivo());
         return executor.execute(actor(), "ESTADO_CLIENTE", key,
                 ComandoCanonico.hash("ESTADO_CLIENTE", id, request.version(), request.activo(), reason),
                 reason, operation -> {
                     var customer = locked(id, request.version());
-                    String before = json.writeValueAsString(view(customer));
+                    String before = json.writeValueAsString(mapper.toResponse(customer));
                     customer.setActivo(request.activo());
                     customer.setActualizadoEn(now());
                     customers.flush();
@@ -114,18 +105,25 @@ public class CustomerService {
     }
 
     @Transactional(readOnly = true)
-    public View get(Integer id) {
-        return view(customers.findById(id)
+    @Override
+    public ClienteResponse obtener(Integer id) {
+        return mapper.toResponse(customers.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cliente inexistente")));
     }
 
     @Transactional(readOnly = true)
-    public List<View> list(int page, int size) {
+    @Override
+    public List<ClienteResponse> listar(int page, int size, String nombre, String dni) {
         if (page < 0 || size < 1 || size > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Paginacion invalida");
         }
-        return customers.findAll(PageRequest.of(page, size, Sort.by("id")))
-                .stream().map(CustomerService::view).toList();
+        String name = text(nombre);
+        String document = text(dni);
+        var pagination = PageRequest.of(page, size, Sort.by("id"));
+        if (name == null && document == null) {
+            return customers.findAll(pagination).stream().map(mapper::toResponse).toList();
+        }
+        return customers.buscar(name, document, pagination).stream().map(mapper::toResponse).toList();
     }
 
     private Integer actor() {
@@ -144,24 +142,18 @@ public class CustomerService {
     }
 
     private String audit(Operacion operation, String before, Cliente customer) {
-        View after = view(customer);
+        ClienteResponse after = mapper.toResponse(customer);
         var entry = new HistorialCambio();
         entry.setOperacionId(operation.getId());
         entry.setClienteId(customer.getId());
         entry.setAntes(before);
         entry.setDespues(json.writeValueAsString(after));
         history.saveAndFlush(entry);
-        return json.writeValueAsString(new Receipt(1, operation.getId(), after));
+        return json.writeValueAsString(new ReciboClienteResponse(1, operation.getId(), after));
     }
 
     private Instant now() {
         return clock.instant().truncatedTo(ChronoUnit.MICROS);
-    }
-
-    static View view(Cliente customer) {
-        return new View(customer.getId(), customer.getNombre(), customer.getDocumento(), customer.getTelefono(),
-                customer.getDireccion(), customer.getActivo(), customer.getVersion(),
-                customer.getCreadoEn(), customer.getActualizadoEn());
     }
 
     private static String text(String value) {

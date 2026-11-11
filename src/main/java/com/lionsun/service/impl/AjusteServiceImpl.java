@@ -9,14 +9,14 @@ import org.springframework.transaction.annotation.Transactional;
 import com.lionsun.dto.request.AjusteCreateRequest;
 import com.lionsun.dto.response.AjusteResponse;
 import com.lionsun.entity.Ajuste;
-import com.lionsun.entity.Cliente;
+import com.lionsun.clientes.entity.Cliente;
 import com.lionsun.entity.Venta;
 import com.lionsun.exception.BusinessException;
 import com.lionsun.exception.ClienteNotFoundException;
 import com.lionsun.exception.VentaNotFoundException;
 import com.lionsun.mapper.AjusteMapper;
 import com.lionsun.repository.AjusteRepository;
-import com.lionsun.repository.ClienteRepository;
+import com.lionsun.clientes.repository.ClienteRepository;
 import com.lionsun.repository.VentaRepository;
 import com.lionsun.services.AjusteService;
 

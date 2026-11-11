@@ -6,7 +6,7 @@ import com.lionsun.dto.request.AjusteCreateRequest;
 import com.lionsun.dto.request.AjusteUpdateRequest;
 import com.lionsun.dto.response.AjusteResponse;
 import com.lionsun.entity.Ajuste;
-import com.lionsun.entity.Cliente;
+import com.lionsun.clientes.entity.Cliente;
 import com.lionsun.entity.Venta;
 
 @Component

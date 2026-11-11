@@ -450,3 +450,13 @@ La consolidación estará terminada cuando no existan paquetes f1/f2 ni implemen
 V1/V2 y el esquema activo deben permanecer iguales. Las finanzas retenidas seguirán inactivas, sin F3 ni sustitutos ficticios. Cada incremento presentará archivos afectados, comportamiento preservado o cambio aprobado, pruebas realizadas y límites; ningún commit o push se presume autorizado.
 
 Próxima acción propuesta: solicitar aprobación de C0 para obtener evidencia de F2 en esta PC. La creación de este documento no autoriza esa ejecución.
+
+## 11. Seguimiento requerido en C8 — timeout JDBC de C2
+
+C2 aprobado por el responsable tras dos reproducciones controladas satisfactorias, con la siguiente observación pendiente. La ejecución inicial de integración de C2 del 11 de noviembre de 2026 falló en editAndStateReplayRemainOriginalAndDoNotChangeCurrentVersion: la reutilización de state-one con contenido distinto devolvió HTTP 500 en lugar de 409. La excepción raíz fue SQLServerException «The query has timed out» (SQLState HY008), durante el SELECT de operacion por actor/tipo/clave, antes de comparar huellas. La conexión ya estaba adquirida; no se demostró agotamiento del pool ni se capturaron bloqueos de esa consulta. La causa subyacente sigue sin confirmarse; no atribuirla automáticamente a memoria.
+
+Las dos reproducciones posteriores ejecutaron los cuatro prerrequisitos y el caso afectado, sin modificar fuentes, límites ni configuración, con Java 21 y SQL Server efímero nuevo en cada ejecución. Ambas aprobaron 5/5 métodos y devolvieron el 409 esperado; Maven informó 1 min 25 s y 1 min 51 s. No demostraron por sí solas la ausencia de interferencias de otros casos omitidos.
+
+En C8 se debe revisar esta observación con la evidencia de regresión acumulada y conservar cualquier nuevo timeout con su contexto. Si reaparece, obtener esperas SQL, transacciones y métricas del intervalo afectado antes de atribuir una causa o proponer correcciones. No aumentar timeouts ni alterar locks, aislamiento, pool o assertions automáticamente. Evidencia local no versionada: target/c2-integration-build.log, target/c2-original-failure-reports, target/c2-repro-1-build.log y target/c2-repro-2-build.log. Esta observación no autoriza pruebas adicionales fuera del incremento aprobado.
+
+Evolución en C3: la clase de integración relevante completa aprobó 14/14 casos en una única ejecución SQL efímera (Maven: 2 min 23 s), incluido el conflicto state-one, sin repetir pruebas ni modificar límites. No reapareció el timeout; esto no confirma su causa original. Evidencia local: target/c3-integration-build.log y target/c3-integration-reports.

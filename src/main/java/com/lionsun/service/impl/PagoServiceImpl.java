@@ -8,13 +8,13 @@ import org.springframework.transaction.annotation.Transactional;
 import com.lionsun.dto.request.PagoCreateRequest;
 import com.lionsun.dto.request.PagoUpdateRequest;
 import com.lionsun.dto.response.PagoResponse;
-import com.lionsun.entity.Cliente;
+import com.lionsun.clientes.entity.Cliente;
 import com.lionsun.entity.Pago;
 import com.lionsun.exception.BusinessException;
 import com.lionsun.exception.ClienteNotFoundException;
 import com.lionsun.exception.PagoNotFoundException;
 import com.lionsun.mapper.PagoMapper;
-import com.lionsun.repository.ClienteRepository;
+import com.lionsun.clientes.repository.ClienteRepository;
 import com.lionsun.repository.PagoRepository;
 
 import com.lionsun.services.PagoService;
