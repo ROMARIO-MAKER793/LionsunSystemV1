@@ -460,3 +460,7 @@ Las dos reproducciones posteriores ejecutaron los cuatro prerrequisitos y el cas
 En C8 se debe revisar esta observación con la evidencia de regresión acumulada y conservar cualquier nuevo timeout con su contexto. Si reaparece, obtener esperas SQL, transacciones y métricas del intervalo afectado antes de atribuir una causa o proponer correcciones. No aumentar timeouts ni alterar locks, aislamiento, pool o assertions automáticamente. Evidencia local no versionada: target/c2-integration-build.log, target/c2-original-failure-reports, target/c2-repro-1-build.log y target/c2-repro-2-build.log. Esta observación no autoriza pruebas adicionales fuera del incremento aprobado.
 
 Evolución en C3: la clase de integración relevante completa aprobó 14/14 casos en una única ejecución SQL efímera (Maven: 2 min 23 s), incluido el conflicto state-one, sin repetir pruebas ni modificar límites. No reapareció el timeout; esto no confirma su causa original. Evidencia local: target/c3-integration-build.log y target/c3-integration-reports.
+
+## 12. Observación de seguridad pendiente — validaciones del campo password
+
+Revisar posible exposición del valor rechazado del campo password durante validaciones. Se detectó un valor ficticio en un log de integración. No hay evidencia de exposición de contraseñas reales. Identificar la ruta de registro y corregirla mediante un cambio autorizado y pruebas específicas.
