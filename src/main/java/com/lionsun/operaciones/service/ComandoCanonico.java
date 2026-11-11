@@ -1,4 +1,4 @@
-package com.lionsun.f2;
+package com.lionsun.operaciones.service;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -7,10 +7,10 @@ import java.util.Arrays;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Versioned positional schema: order, nulls, types and UTF-8 are explicit. */
-public final class CanonicalCommand {
+public final class ComandoCanonico {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private CanonicalCommand() {}
+    private ComandoCanonico() {}
 
     public static byte[] hash(String type, Object... fields) {
         try {

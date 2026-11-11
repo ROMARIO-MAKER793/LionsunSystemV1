@@ -1,4 +1,4 @@
-package com.lionsun.f2;
+package com.lionsun.operaciones.entity;
 
 import jakarta.persistence.*;
 import java.time.Instant;

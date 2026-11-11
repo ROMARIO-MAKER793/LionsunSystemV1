@@ -1,4 +1,6 @@
-package com.lionsun.f2;
+package com.lionsun.operaciones.repository;
+
+import com.lionsun.operaciones.entity.Operacion;
 
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;

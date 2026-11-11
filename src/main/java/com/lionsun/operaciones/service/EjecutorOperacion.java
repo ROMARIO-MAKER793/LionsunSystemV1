@@ -1,4 +1,7 @@
-package com.lionsun.f2;
+package com.lionsun.operaciones.service;
+
+import com.lionsun.operaciones.entity.Operacion;
+import com.lionsun.operaciones.repository.OperacionRepository;
 
 import java.security.MessageDigest;
 import java.time.Clock;
@@ -14,12 +17,12 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** Reservation, business effects, history and receipt share a single transaction. */
 @Service
-public class OperationExecutor {
+public class EjecutorOperacion {
     private final OperacionRepository operations;
     private final TransactionTemplate transaction;
     private final Clock clock;
 
-    public OperationExecutor(OperacionRepository operations, PlatformTransactionManager manager, Clock clock) {
+    public EjecutorOperacion(OperacionRepository operations, PlatformTransactionManager manager, Clock clock) {
         this.operations = operations;
         this.clock = clock;
         transaction = new TransactionTemplate(manager);

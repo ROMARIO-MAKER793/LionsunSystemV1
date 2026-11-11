@@ -1,28 +1,39 @@
-package com.lionsun.f1;
+package com.lionsun.configuracion;
 
 import com.lionsun.repository.UsuarioRepository;
 import java.util.Locale;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
-import org.springframework.context.annotation.*;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.*;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-public class IdentitySecurity {
+@EnableMethodSecurity
+public class ConfiguracionSeguridad {
+    // El encoder también es necesario para el bootstrap sin servidor web.
     @Bean
+    PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(12); }
+
+    @Bean
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     UserDetailsService userDetailsService(UsuarioRepository repository) {
         return username -> repository.findByUsername(username.toLowerCase(Locale.ROOT))
                 .map(user -> User.withUsername(user.getUsername()).password(user.getPasswordHash())
                         .roles(user.getRol().name()).disabled(!Boolean.TRUE.equals(user.getActivo())).build())
                 .orElseThrow(() -> new UsernameNotFoundException("Credenciales inválidas"));
     }
+
     @Bean
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     SecurityFilterChain identityFilterChain(HttpSecurity http) throws Exception {
         return http.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(csrf -> csrf.csrfTokenRepository(new CookieCsrfTokenRepository()))

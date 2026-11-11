@@ -1,4 +1,4 @@
-package com.lionsun.f2;
+package com.lionsun.auditoria.entity;
 
 import jakarta.persistence.*;
 import lombok.Getter;

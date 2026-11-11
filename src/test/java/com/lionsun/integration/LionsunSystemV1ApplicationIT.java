@@ -118,8 +118,15 @@ class LionsunSystemV1ApplicationIT {
         return client.send(builder.POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
     @Test @Order(1) void flywayMigratesV1AndV2AndHibernateValidatesOnlyActiveSlice() throws Exception {
+        assertEquals(Set.of("usuarioRepository", "customerRepository", "operacionRepository", "historialCambioRepository"),
+                context.getBeansOfType(org.springframework.data.repository.Repository.class).keySet());
+        assertEquals(1, context.getBeansOfType(com.lionsun.operaciones.service.EjecutorOperacion.class).size());
+        assertEquals(1, context.getBeansOfType(com.lionsun.configuracion.ConfiguracionPersistencia.class).size());
+        assertEquals(1, context.getBeansOfType(com.lionsun.configuracion.ConfiguracionSeguridad.class).size());
+        assertEquals(1, context.getBeansOfType(com.lionsun.configuracion.ConfiguracionReloj.class).size());
+        assertEquals(1, context.getBeansOfType(org.springframework.security.web.SecurityFilterChain.class).size());
         assertEquals("validate", context.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto"));
-        assertEquals(Set.of(Usuario.class, com.lionsun.entity.Cliente.class, com.lionsun.f2.Operacion.class, com.lionsun.f2.HistorialCambio.class), context.getBean(EntityManagerFactory.class).getMetamodel()
+        assertEquals(Set.of(Usuario.class, com.lionsun.entity.Cliente.class, com.lionsun.operaciones.entity.Operacion.class, com.lionsun.auditoria.entity.HistorialCambio.class), context.getBean(EntityManagerFactory.class).getMetamodel()
                 .getEntities().stream().map(entity -> entity.getJavaType()).collect(java.util.stream.Collectors.toSet()));
         try (var connection = connection(); var statement = connection.createStatement();
                 var result = statement.executeQuery("SELECT version, success FROM dbo.flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank")) {

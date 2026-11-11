@@ -1,5 +1,10 @@
 package com.lionsun.f2;
 
+import com.lionsun.auditoria.entity.HistorialCambio;
+import com.lionsun.auditoria.repository.HistorialCambioRepository;
+import com.lionsun.operaciones.entity.Operacion;
+import com.lionsun.operaciones.service.ComandoCanonico;
+import com.lionsun.operaciones.service.EjecutorOperacion;
 import com.lionsun.entity.Cliente;
 import com.lionsun.repository.UsuarioRepository;
 import jakarta.validation.constraints.*;
@@ -43,14 +48,14 @@ public class CustomerService {
     public record Receipt(int contrato, Integer operacionId, View cliente) {}
 
     private final CustomerRepository customers;
-    private final HistorialRepository history;
+    private final HistorialCambioRepository history;
     private final UsuarioRepository users;
-    private final OperationExecutor executor;
+    private final EjecutorOperacion executor;
     private final Clock clock;
     private final JsonMapper json = JsonMapper.builder().build();
 
-    public CustomerService(CustomerRepository customers, HistorialRepository history, UsuarioRepository users,
-                           OperationExecutor executor, Clock clock) {
+    public CustomerService(CustomerRepository customers, HistorialCambioRepository history, UsuarioRepository users,
+                           EjecutorOperacion executor, Clock clock) {
         this.customers = customers;
         this.history = history;
         this.users = users;
@@ -64,7 +69,7 @@ public class CustomerService {
         String phone = text(request.telefono());
         String address = text(request.direccion());
         return executor.execute(actor(), "CREAR_CLIENTE", key,
-                CanonicalCommand.hash("CREAR_CLIENTE", name, document, phone, address), null, operation -> {
+                ComandoCanonico.hash("CREAR_CLIENTE", name, document, phone, address), null, operation -> {
                     var customer = Cliente.builder().nombre(name).documento(document).telefono(phone)
                             .direccion(address).activo(true).creadoEn(now()).build();
                     customers.saveAndFlush(customer);
@@ -79,7 +84,7 @@ public class CustomerService {
         String address = text(request.direccion());
         String reason = required(request.motivo());
         return executor.execute(actor(), "EDITAR_CLIENTE", key,
-                CanonicalCommand.hash("EDITAR_CLIENTE", id, request.version(), name, document, phone, address, reason),
+                ComandoCanonico.hash("EDITAR_CLIENTE", id, request.version(), name, document, phone, address, reason),
                 reason, operation -> {
                     var customer = locked(id, request.version());
                     String before = json.writeValueAsString(view(customer));
@@ -97,7 +102,7 @@ public class CustomerService {
     public String state(Integer id, String key, State request) {
         String reason = required(request.motivo());
         return executor.execute(actor(), "ESTADO_CLIENTE", key,
-                CanonicalCommand.hash("ESTADO_CLIENTE", id, request.version(), request.activo(), reason),
+                ComandoCanonico.hash("ESTADO_CLIENTE", id, request.version(), request.activo(), reason),
                 reason, operation -> {
                     var customer = locked(id, request.version());
                     String before = json.writeValueAsString(view(customer));
@@ -160,7 +165,7 @@ public class CustomerService {
     }
 
     private static String text(String value) {
-        return CanonicalCommand.text(value);
+        return ComandoCanonico.text(value);
     }
 
     private static String required(String value) {
