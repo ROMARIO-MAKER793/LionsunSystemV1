@@ -20,7 +20,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 public class IdentityConfiguration {
     @Bean
     PersistenceManagedTypes persistenceManagedTypes() {
-        return PersistenceManagedTypes.of(Usuario.class.getName());
+        return PersistenceManagedTypes.of(Usuario.class.getName(), com.lionsun.entity.Cliente.class.getName(),
+                com.lionsun.f2.Operacion.class.getName(), com.lionsun.f2.HistorialCambio.class.getName());
     }
     @Bean
     PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(12); }

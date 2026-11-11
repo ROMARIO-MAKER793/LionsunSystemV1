@@ -1,66 +1,53 @@
 package com.lionsun.entity;
 
-import java.util.List;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.OneToMany;
-import jakarta.persistence.Table;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import lombok.Setter;
+import jakarta.persistence.*;
+import java.time.Instant;
+import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.Nationalized;
+import org.hibernate.type.SqlTypes;
 
 @Entity
-@Table(name="Cliente")
+@Table(name = "cliente", schema = "dbo")
 @Getter
 @Setter
+@Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@Builder
+public class Cliente {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Integer id;
 
-public class Cliente extends BaseEntity {
-	
+    @Nationalized
+    @Column(name = "nombre", nullable = false, length = 100)
+    private String nombre;
 
-	@Column(length = 20)
-	private String documento;
-	
-	@Column(nullable = false ,length = 100)
-	private String nombre;
-	
-	@Column(length = 20)
-	private String telefono;
-	
-	@Column(length = 150)
-	private String direccion;
-	
-	@Builder.Default
-	@Column(nullable = false)
-	private Boolean activo = true;
-	
-	
-	// RELACIONES
+    @Nationalized
+    @Column(name = "documento", length = 20)
+    private String documento;
 
-	
-	  // Un cliente tiene muchas ventas
-	  
-	  @OneToMany(mappedBy = "cliente", fetch = FetchType.LAZY) 
-	  private List<Venta> ventas;
-	  
-	  // Un cliente tiene muchos pagos
-	  
-	  @OneToMany(mappedBy = "cliente", fetch = FetchType.LAZY) 
-	  private List<Pago>  pagos;
-	  
-	  // Un cliente tiene precios personalizados por producto
-	  
-	  @OneToMany(mappedBy = "cliente", fetch = FetchType.LAZY) 
-	  private List<PrecioCliente> precios;
-	  
-	  // Un cliente puede tener ajustes (devoluciones, descuentos)
-	  
-	  @OneToMany(mappedBy = "cliente", fetch = FetchType.LAZY) 
-	  private List<Ajuste> ajustes;
-	 
+    @Nationalized
+    @Column(name = "telefono", length = 20)
+    private String telefono;
+
+    @Nationalized
+    @Column(name = "direccion", length = 150)
+    private String direccion;
+
+    @Builder.Default
+    @Column(name = "activo", nullable = false)
+    private Boolean activo = true;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
+
+    @JdbcTypeCode(SqlTypes.TIMESTAMP)
+    @Column(name = "creado_en", nullable = false, updatable = false, columnDefinition = "datetime2(6)")
+    private Instant creadoEn;
+
+    @JdbcTypeCode(SqlTypes.TIMESTAMP)
+    @Column(name = "actualizado_en", columnDefinition = "datetime2(6)")
+    private Instant actualizadoEn;
 }

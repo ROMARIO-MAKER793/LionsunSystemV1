@@ -29,6 +29,7 @@ public class IdentitySecurity {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/api/auth/me", "/api/auth/csrf").authenticated()
+                        .requestMatchers("/api/clientes", "/api/clientes/**").hasAnyRole("VENDEDOR", "ADMINISTRADOR")
                         .requestMatchers("/api/admin/usuarios", "/api/admin/usuarios/**").hasRole("ADMINISTRADOR")
                         .anyRequest().denyAll())
                 .httpBasic(Customizer.withDefaults())

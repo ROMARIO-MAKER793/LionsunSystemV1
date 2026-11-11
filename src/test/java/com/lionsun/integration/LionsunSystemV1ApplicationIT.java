@@ -44,6 +44,7 @@ class LionsunSystemV1ApplicationIT {
     private UsuarioRepository users() { return context.getBean(UsuarioRepository.class); }
 
     @BeforeAll void start() throws Exception {
+        Files.writeString(Path.of("target/f2-concurrency-report.txt"),"");
         sql = IsolatedSqlServer.newContainer();
         sql.start();
         try (var connection = DriverManager.getConnection(sql.getJdbcUrl(), sql.getUsername(), sql.getPassword());
@@ -116,15 +117,19 @@ class LionsunSystemV1ApplicationIT {
         }
         return client.send(builder.POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
-    @Test @Order(1) void flywayMigratesEmptyDatabaseAndHibernateValidatesOnlyUsuario() throws Exception {
+    @Test @Order(1) void flywayMigratesV1AndV2AndHibernateValidatesOnlyActiveSlice() throws Exception {
         assertEquals("validate", context.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto"));
-        assertEquals(Set.of(Usuario.class), context.getBean(EntityManagerFactory.class).getMetamodel()
+        assertEquals(Set.of(Usuario.class, com.lionsun.entity.Cliente.class, com.lionsun.f2.Operacion.class, com.lionsun.f2.HistorialCambio.class), context.getBean(EntityManagerFactory.class).getMetamodel()
                 .getEntities().stream().map(entity -> entity.getJavaType()).collect(java.util.stream.Collectors.toSet()));
         try (var connection = connection(); var statement = connection.createStatement();
-                var result = statement.executeQuery("SELECT version, success FROM dbo.flyway_schema_history WHERE version IS NOT NULL")) {
-            assertTrue(result.next()); assertEquals("1", result.getString(1)); assertTrue(result.getBoolean(2)); assertFalse(result.next());
+                var result = statement.executeQuery("SELECT version, success FROM dbo.flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank")) {
+            assertTrue(result.next()); assertEquals("1", result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("2", result.getString(1)); assertTrue(result.getBoolean(2)); assertFalse(result.next());
         }
         assertTrue(users().findAll().isEmpty());
+        try(var c=connection();var statement=c.createStatement();var result=statement.executeQuery("SELECT name FROM sys.tables")) {
+            var tables=new HashSet<String>(); while(result.next()) tables.add(result.getString(1));
+            assertEquals(Set.of("usuario","cliente","operacion","historial_cambio","flyway_schema_history"),tables);
+        }
     }
     @Test @Order(2) void bootstrapCreatesOneAdministratorAndStoresOnlyBcrypt() {
         context.getBean(FirstAdministrator.class).create("Administrador de prueba", "Admin.Test", password);
@@ -172,10 +177,10 @@ class LionsunSystemV1ApplicationIT {
     @Test @Order(6) void legacyFinancialEndpointsAndServicesAreAbsent() throws Exception {
         var mappings = context.getBean("requestMappingHandlerMapping", RequestMappingHandlerMapping.class);
         assertTrue(mappings.getHandlerMethods().values().stream().allMatch(handler ->
-                handler.getBeanType().getName().startsWith("com.lionsun.f1.")
+                handler.getBeanType().getName().startsWith("com.lionsun.f1.") || handler.getBeanType().getName().startsWith("com.lionsun.f2.")
                 || handler.getBeanType().getName().startsWith("org.springframework.boot.")));
         assertFalse(context.containsBean("ventaServiceImpl")); assertFalse(context.containsBean("pagoRepository"));
-        for (String path : List.of("/api/ventas", "/api/pagos", "/api/clientes", "/ventas", "/pagos", "/api/usuarios"))
+        for (String path : List.of("/api/ventas", "/api/pagos", "/ventas", "/pagos", "/api/usuarios"))
             assertEquals(403, get(path, "admin.test", password).statusCode());
     }
     @Test @Order(7) void driverRejectsAnyUnregisteredDestinationBeforeConnecting() {
@@ -189,20 +194,220 @@ class LionsunSystemV1ApplicationIT {
         assertEquals(ContainerOnlyDriver.class.getName(), dataSource.getDriverClassName());
         assertEquals(capability, dataSource.getJdbcUrl());
     }
-    @Test @Order(8) void secondBootPreservesUsersAndDoesNotRecreateTables() throws Exception {
+    @Test @Order(20) void secondBootPreservesUsersAndDoesNotRecreateTables() throws Exception {
+        int customerCount=scalar("SELECT COUNT(*) FROM dbo.cliente"), operationCount=scalar("SELECT COUNT(*) FROM dbo.operacion"), historyCount=scalar("SELECT COUNT(*) FROM dbo.historial_cambio");
+        String customerBefore=get("/api/clientes/"+customerId,"seller.test",password).body();
         long count = users().count(); int id = users().findByUsername("admin.test").orElseThrow().getId();
         context.close(); context = null; boot();
+        assertEquals(customerCount,scalar("SELECT COUNT(*) FROM dbo.cliente"));
+        assertEquals(operationCount,scalar("SELECT COUNT(*) FROM dbo.operacion"));
+        assertEquals(historyCount,scalar("SELECT COUNT(*) FROM dbo.historial_cambio"));
+        assertEquals(customerBefore,get("/api/clientes/"+customerId,"seller.test",password).body());
+        assertEquals(originalCustomerReceipt,customer("POST","/api/clientes","{\"nombre\":\"Niño Álvarez\"}","seller.test","create-one",true).body());
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.flyway_schema_history WHERE version='2' AND success=1"));
         assertEquals(count, users().count()); assertEquals(id, users().findByUsername("admin.test").orElseThrow().getId());
         assertEquals(200, get("/api/auth/me", "admin.test", password).statusCode());
         try (var connection = connection(); var statement = connection.createStatement();
                 var result = statement.executeQuery("SELECT COUNT(*) FROM dbo.flyway_schema_history WHERE version='1' AND success=1")) {
             assertTrue(result.next()); assertEquals(1, result.getInt(1));
         }
-        Files.writeString(Path.of("target/f1-auth-report.txt"), "database=owned disposable SQL Server\n"
-                + "flyway=V1; hibernate=validate; secondBoot=OK\nconnectionsViaGuard="
+        String serverDetails;
+        try(var c=connection();var s=c.createStatement();var r=s.executeQuery("SELECT CONCAT(CONVERT(varchar(128),SERVERPROPERTY('ProductVersion')),' / ',CONVERT(varchar(128),SERVERPROPERTY('Edition')),' / ',CONVERT(varchar(128),DATABASEPROPERTYEX(DB_NAME(),'Collation')))")) {
+            assertTrue(r.next()); serverDetails=r.getString(1);
+        }
+        Files.writeString(Path.of("target/f2-auth-report.txt"), "database=owned disposable SQL Server\n"
+                + "server=" + serverDetails + "\n" + "flyway=V1,V2; hibernate=validate; secondBoot=OK\nconnectionsViaGuard="
                 + ContainerOnlyDriver.CONNECTIONS.get() + "\nlegacyEndpoints=INACTIVE\n");
     }
-    @AfterAll void stop() {
+
+    private int customerId;
+    private String originalCustomerReceipt;
+    private HttpRequest customerRequest(String method,String path,String body,String username,String key,boolean csrf) throws Exception {
+        var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path))
+            .header("Authorization",basic(username,password)).header("Content-Type","application/json")
+            .method(method,HttpRequest.BodyPublishers.ofString(body));
+        if(key!=null) builder.header("Idempotency-Key",key);
+        if(csrf) {
+            var token=json.readTree(get("/api/auth/csrf",username,password).body());
+            builder.header(token.get("headerName").asText(),token.get("token").asText());
+        }
+        return builder.build();
+    }
+    private HttpResponse<String> customer(String method,String path,String body,String username,String key,boolean csrf) throws Exception {
+        return client.send(customerRequest(method,path,body,username,key,csrf),HttpResponse.BodyHandlers.ofString());
+    }
+    private int scalar(String query) throws Exception {
+        try(var c=connection();var s=c.createStatement();var r=s.executeQuery(query)) {
+            assertTrue(r.next());return r.getInt(1);
+        }
+    }
+    @Test @Order(8) void customersCrudPermissionsValidationAndCanonicalReplay() throws Exception {
+        String base="{\"nombre\":\"  Niño Álvarez  \",\"documento\":null}";
+        assertEquals(401,get("/api/clientes",null,null).statusCode());
+        assertEquals(403,customer("POST","/api/clientes",base,"seller.test","no-csrf",false).statusCode());
+        assertEquals(400,customer("POST","/api/clientes",base,"seller.test",null,true).statusCode());
+        assertEquals(400,customer("POST","/api/clientes","{\"nombre\":\"   \"}","seller.test","bad-name",true).statusCode());
+        assertEquals(400,customer("POST","/api/clientes","{\"nombre\":\""+"x".repeat(101)+"\"}","seller.test","long-name",true).statusCode());
+        for(String field:List.of("documento","telefono","direccion")) {
+            int length=field.equals("direccion")?151:21;
+            String body=json.writeValueAsString(Map.of("nombre","Valido",field,"x".repeat(length)));
+            assertEquals(400,customer("POST","/api/clientes",body,"seller.test","long-"+field,true).statusCode());
+        }
+        for(String injected:List.of("\"activo\":false","\"saldo\":10","\"actorId\":1")) {
+            assertEquals(400,customer("POST","/api/clientes","{\"nombre\":\"X\","+injected+"}","seller.test","injected",true).statusCode());
+        }
+        var created=customer("POST","/api/clientes",base,"seller.test","create-one",true);
+        assertEquals(201,created.statusCode(),created.body()); originalCustomerReceipt=created.body();
+        var tree=json.readTree(created.body()); customerId=tree.get("cliente").get("id").asInt();
+        assertEquals("Niño Álvarez",tree.get("cliente").get("nombre").asText());
+        assertEquals(0,tree.get("cliente").get("version").asInt());
+        assertEquals(201,customer("POST","/api/clientes","{\"documento\":\"\",\"nombre\":\"Niño Álvarez\"}","seller.test","create-one",true).statusCode());
+        assertEquals(originalCustomerReceipt,customer("POST","/api/clientes",base,"seller.test","create-one",true).body());
+        assertEquals(409,customer("POST","/api/clientes","{\"nombre\":\"Diferente\"}","seller.test","create-one",true).statusCode());
+        assertEquals(200,get("/api/clientes/"+customerId,"admin.test",password).statusCode());
+        assertEquals(200,get("/api/clientes","seller.test",password).statusCode());
+        assertEquals(400,get("/api/clientes?size=101","seller.test",password).statusCode());
+        assertEquals(404,get("/api/clientes/2147483647","seller.test",password).statusCode());
+        assertEquals(405,customer("DELETE","/api/clientes/"+customerId,"{}","admin.test","delete",true).statusCode());
+        String edit="{\"nombre\":\"Editado por otro vendedor\",\"documento\":\"repetido\",\"version\":0,\"motivo\":\"Correccion\"}";
+        assertEquals(400,customer("PUT","/api/clientes/"+customerId,edit.replace("\"Correccion\"","\"\""),"new.seller","bad-reason",true).statusCode());
+        assertEquals(200,customer("PUT","/api/clientes/"+customerId,edit,"new.seller","edit-one",true).statusCode());
+        assertEquals(409,customer("PUT","/api/clientes/"+customerId,edit,"seller.test","stale",true).statusCode());
+        String state="{\"activo\":false,\"version\":1,\"motivo\":\"Baja administrativa\"}";
+        assertEquals(403,customer("PATCH","/api/clientes/"+customerId+"/estado",state,"seller.test","state-denied",true).statusCode());
+        assertEquals(200,customer("PATCH","/api/clientes/"+customerId+"/estado",state,"admin.test","state-one",true).statusCode());
+        assertFalse(json.readTree(get("/api/clientes/"+customerId,"seller.test",password).body()).get("activo").asBoolean());
+        assertTrue(get("/api/clientes","seller.test",password).body().contains("Editado por otro vendedor"));
+        assertEquals(originalCustomerReceipt,customer("POST","/api/clientes",base,"seller.test","create-one",true).body(),"Replay must return original snapshot after subsequent changes");
+        String reactivate="{\"activo\":true,\"version\":2,\"motivo\":\"Reactivacion\"}";
+        assertEquals(200,customer("PATCH","/api/clientes/"+customerId+"/estado",reactivate,"admin.test","state-two",true).statusCode());
+        // Neither document nor name is a business key.
+        for(int i=0;i<2;i++)
+            assertEquals(201,customer("POST","/api/clientes","{\"nombre\":\"Duplicado permitido\",\"documento\":\"repetido\"}","admin.test","duplicate-"+i,true).statusCode());
+        assertEquals(4,scalar("SELECT COUNT(*) FROM dbo.historial_cambio WHERE cliente_id="+customerId));
+        assertEquals(4,scalar("SELECT COUNT(*) FROM dbo.historial_cambio h JOIN dbo.operacion o ON o.id=h.operacion_id WHERE h.cliente_id="+customerId+" AND o.actor_id IS NOT NULL"));
+        assertEquals(0,scalar("SELECT COUNT(*) FROM dbo.historial_cambio WHERE despues_json LIKE '%password%' OR despues_json LIKE '%$2%'"));
+    }
+    @Test @Order(9) void auditFailureRollsBackCustomerOperationAndKeyReservation() throws Exception {
+        int customers=scalar("SELECT COUNT(*) FROM dbo.cliente"), operations=scalar("SELECT COUNT(*) FROM dbo.operacion"),
+            entries=scalar("SELECT COUNT(*) FROM dbo.historial_cambio");
+        try(var c=connection();var s=c.createStatement()) {
+            s.execute("ALTER TABLE dbo.historial_cambio ADD CONSTRAINT ck_test_audit_failure CHECK (despues_json NOT LIKE '%FAIL_AUDIT%')");
+        }
+        try {
+            assertEquals(409,customer("POST","/api/clientes","{\"nombre\":\"FAIL_AUDIT\"}","seller.test","rollback-key",true).statusCode());
+            assertEquals(customers,scalar("SELECT COUNT(*) FROM dbo.cliente"));
+            assertEquals(operations,scalar("SELECT COUNT(*) FROM dbo.operacion"));
+            assertEquals(entries,scalar("SELECT COUNT(*) FROM dbo.historial_cambio"));
+            String body="{\"nombre\":\"FAIL_AUDIT\",\"version\":3,\"motivo\":\"Fallo forzado\"}";
+            assertEquals(409,customer("PUT","/api/clientes/"+customerId,body,"seller.test","rollback-edit",true).statusCode());
+            assertEquals(3,json.readTree(get("/api/clientes/"+customerId,"seller.test",password).body()).get("version").asInt());
+            assertEquals(operations,scalar("SELECT COUNT(*) FROM dbo.operacion"));
+        } finally {
+            try(var c=connection();var s=c.createStatement()) { s.execute("ALTER TABLE dbo.historial_cambio DROP CONSTRAINT ck_test_audit_failure"); }
+        }
+        assertEquals(201,customer("POST","/api/clientes","{\"nombre\":\"Recuperado\"}","seller.test","rollback-key",true).statusCode());
+    }
+    private HttpRequest ownCsrf(HttpClient http,HttpRequest original) throws Exception {
+        var tokenRequest=HttpRequest.newBuilder(original.uri().resolve("/api/auth/csrf"))
+            .header("Authorization",original.headers().firstValue("Authorization").orElseThrow()).GET().build();
+        var response=http.send(tokenRequest,HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,response.statusCode());
+        var token=json.readTree(response.body());
+        String header=token.get("headerName").asText();
+        return HttpRequest.newBuilder(original,(name,value)->!name.equalsIgnoreCase(header) && !name.equalsIgnoreCase("Cookie"))
+            .setHeader(header,token.get("token").asText()).build();
+    }
+    /** Independent cookie jars prevent concurrent CSRF token rotation from invalidating a contender. */
+    private List<HttpResponse<String>> competing(HttpRequest one,HttpRequest two,String lockSql) throws Exception {
+        try(var httpOne=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
+            var httpTwo=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
+            var lock=connection();var statement=lock.createStatement()) {
+            one=ownCsrf(httpOne,one);
+            two=ownCsrf(httpTwo,two);
+            lock.setAutoCommit(false);
+            statement.execute(lockSql);
+            var first=httpOne.sendAsync(one,HttpResponse.BodyHandlers.ofString());
+            var second=httpTwo.sendAsync(two,HttpResponse.BodyHandlers.ofString());
+            boolean bothWaiting=false;
+            String observed="";
+            try {
+                long deadline=System.nanoTime()+java.time.Duration.ofSeconds(20).toNanos();
+                while(System.nanoTime()<deadline) {
+                    try(var result=statement.executeQuery("SELECT COUNT(DISTINCT session_id) FROM sys.dm_os_waiting_tasks WHERE blocking_session_id>0 AND wait_type LIKE 'LCK%'")) {
+                        result.next();
+                        if(result.getInt(1)>=2) { bothWaiting=true; break; }
+                    }
+                    try(var result=statement.executeQuery("SELECT session_id,blocking_session_id,DB_NAME(database_id),status,wait_type FROM sys.dm_exec_requests WHERE session_id>50 AND session_id<>@@SPID")) {
+                        var details=new StringBuilder();
+                        while(result.next()) details.append("session=").append(result.getInt(1))
+                            .append(",blocker=").append(result.getInt(2)).append(",db=").append(result.getString(3))
+                            .append(",status=").append(result.getString(4)).append(",wait=").append(result.getString(5)).append("; ");
+                        observed=details.toString();
+                    }
+                    if(first.isDone() && second.isDone()) break;
+                    Thread.sleep(100);
+                }
+            } finally { lock.rollback(); }
+            var responses=List.of(first.get(30,java.util.concurrent.TimeUnit.SECONDS),second.get(30,java.util.concurrent.TimeUnit.SECONDS));
+            Files.writeString(Path.of("target/f2-concurrency-report.txt"),
+                "twoDistinctSessionsBlocked="+bothWaiting+"; responses="+responses.stream().map(HttpResponse::statusCode).toList()+"; observed="+observed+"\n",
+                StandardOpenOption.CREATE,StandardOpenOption.APPEND);
+            assertTrue(bothWaiting,"Two independent SQL sessions must overlap on real locks; observed="+observed+"; responses="+responses);
+            return responses;
+        }
+    }    @Test @Order(10) void concurrentSameKeyAndDifferentContentUsePersistentUniqueness() throws Exception {
+        String body="{\"nombre\":\"Concurrente identico\"}";
+        var one=customerRequest("POST","/api/clientes",body,"seller.test","race-same",true);
+        var two=customerRequest("POST","/api/clientes",body,"seller.test","race-same",true);
+        var responses=competing(one,two,"SELECT id FROM dbo.operacion WITH (TABLOCKX,HOLDLOCK)");
+        assertEquals(List.of(201,201),responses.stream().map(HttpResponse::statusCode).toList(),responses.toString());
+        assertEquals(responses.get(0).body(),responses.get(1).body());
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.operacion WHERE clave_idempotencia='race-same'"));
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.cliente WHERE nombre=N'Concurrente identico'"));
+        one=customerRequest("POST","/api/clientes","{\"nombre\":\"Carrera A\"}","seller.test","race-different",true);
+        two=customerRequest("POST","/api/clientes","{\"nombre\":\"Carrera B\"}","seller.test","race-different",true);
+        responses=competing(one,two,"SELECT id FROM dbo.operacion WITH (TABLOCKX,HOLDLOCK)");
+        assertEquals(List.of(201,409),responses.stream().map(HttpResponse::statusCode).sorted().toList(),responses.toString());
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.operacion WHERE clave_idempotencia='race-different'"));
+    }
+    @Test @Order(11) void concurrentEditsSerializeAndRejectStaleVersion() throws Exception {
+        String body="{\"nombre\":\"Actualizacion concurrente\",\"version\":3,\"motivo\":\"Correccion concurrente\"}";
+        var one=customerRequest("PUT","/api/clientes/"+customerId,body,"seller.test","edit-race-a",true);
+        var two=customerRequest("PUT","/api/clientes/"+customerId,body,"admin.test","edit-race-b",true);
+        var responses=competing(one,two,"SELECT id FROM dbo.cliente WITH (UPDLOCK,HOLDLOCK) WHERE id="+customerId);
+        assertEquals(List.of(200,409),responses.stream().map(HttpResponse::statusCode).sorted().toList(),responses.toString());
+        assertEquals(4,json.readTree(get("/api/clientes/"+customerId,"seller.test",password).body()).get("version").asInt());
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.operacion WHERE clave_idempotencia IN ('edit-race-a','edit-race-b')"));
+    }
+    @Test @Order(12) void migrationConstraintsAndExactKeysAreEnforcedBySqlServer() throws Exception {
+        try(var c=connection();var s=c.createStatement()) {
+            assertThrows(SQLException.class,()->s.execute("INSERT dbo.cliente(nombre,activo,version,creado_en) VALUES(N' ',1,0,SYSUTCDATETIME())"));
+            assertThrows(SQLException.class,()->s.execute("INSERT dbo.historial_cambio(operacion_id,antes_json) SELECT TOP 1 id,N'{}' FROM dbo.operacion"));
+            assertThrows(SQLException.class,()->s.execute("INSERT dbo.historial_cambio(operacion_id,cliente_id,despues_json) SELECT TOP 1 id,"+customerId+",N'invalid' FROM dbo.operacion"));
+        }
+        String body="{\"nombre\":\"Ambito de clave\"}";
+        assertEquals(201,customer("POST","/api/clientes",body,"seller.test","Case-Key",true).statusCode());
+        assertEquals(201,customer("POST","/api/clientes",body,"seller.test","case-key",true).statusCode());
+        assertEquals(201,customer("POST","/api/clientes",body,"admin.test","case-key",true).statusCode());
+        assertEquals(400,customer("POST","/api/clientes",body,"seller.test","has space",true).statusCode());
+    }
+    @Test @Order(13) void editAndStateReplayRemainOriginalAndDoNotChangeCurrentVersion() throws Exception {
+        String edit="{\"nombre\":\"Editado por otro vendedor\",\"documento\":\"repetido\",\"version\":0,\"motivo\":\"Correccion\"}";
+        var replay=customer("PUT","/api/clientes/"+customerId,edit,"new.seller","edit-one",true);
+        assertEquals(200,replay.statusCode());
+        assertEquals(1,json.readTree(replay.body()).get("cliente").get("version").asInt());
+        assertEquals(409,customer("PUT","/api/clientes/"+customerId,edit.replace("Correccion","Otro motivo"),"new.seller","edit-one",true).statusCode());
+        String state="{\"activo\":false,\"version\":1,\"motivo\":\"Baja administrativa\"}";
+        replay=customer("PATCH","/api/clientes/"+customerId+"/estado",state,"admin.test","state-one",true);
+        assertEquals(200,replay.statusCode());
+        assertFalse(json.readTree(replay.body()).get("cliente").get("activo").asBoolean());
+        assertEquals(409,customer("PATCH","/api/clientes/"+customerId+"/estado",state.replace("false","true"),"admin.test","state-one",true).statusCode());
+        var current=json.readTree(get("/api/clientes/"+customerId,"seller.test",password).body());
+        assertTrue(current.get("activo").asBoolean()); assertEquals(4,current.get("version").asInt());
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.historial_cambio h JOIN dbo.operacion o ON o.id=h.operacion_id JOIN dbo.usuario u ON u.id=o.actor_id WHERE h.cliente_id="+customerId+" AND o.tipo='CREAR_CLIENTE' AND u.username='seller.test' AND h.antes_json IS NULL"));
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.historial_cambio h JOIN dbo.operacion o ON o.id=h.operacion_id JOIN dbo.usuario u ON u.id=o.actor_id WHERE h.cliente_id="+customerId+" AND o.clave_idempotencia='edit-one' AND u.username='new.seller' AND o.motivo=N'Correccion' AND JSON_VALUE(h.antes_json,'$.nombre')=N'Niño Álvarez' AND JSON_VALUE(h.despues_json,'$.nombre')=N'Editado por otro vendedor'"));
+    }    @AfterAll void stop() {
         try { if (context != null) context.close(); }
         finally {
             if (capability != null) ContainerOnlyDriver.revoke(capability);

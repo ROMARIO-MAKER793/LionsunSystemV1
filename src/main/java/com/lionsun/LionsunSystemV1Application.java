@@ -5,7 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.WebApplicationType;
 import com.lionsun.f1.BootstrapActivation;
 
-@SpringBootApplication(scanBasePackages = "com.lionsun.f1")
+@SpringBootApplication(scanBasePackages = {"com.lionsun.f1", "com.lionsun.f2"})
 public class LionsunSystemV1Application {
 
 	public static void main(String[] args) {
