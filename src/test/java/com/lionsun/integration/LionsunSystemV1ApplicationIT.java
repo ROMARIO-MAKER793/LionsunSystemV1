@@ -200,8 +200,14 @@ class LionsunSystemV1ApplicationIT {
                 handler.getBeanType().equals(com.lionsun.identidad.controller.UsuarioController.class)
                 || handler.getBeanType().equals(com.lionsun.clientes.controller.ClienteController.class)
                 || handler.getBeanType().getName().startsWith("org.springframework.boot.")));
-        assertFalse(context.containsBean("ventaServiceImpl")); assertFalse(context.containsBean("pagoRepository"));
-        for (String path : List.of("/api/ventas", "/api/pagos", "/ventas", "/pagos", "/api/usuarios"))
+        for (Class<?> type : List.of(com.lionsun.repository.VentaRepository.class,
+                com.lionsun.repository.AjusteRepository.class, com.lionsun.repository.PagoRepository.class,
+                com.lionsun.repository.AplicacionPagoRepository.class,
+                com.lionsun.services.AjusteService.class, com.lionsun.services.PagoService.class,
+                com.lionsun.services.AplicacionPagoService.class))
+            assertTrue(context.getBeansOfType(type).isEmpty(), () -> "Componente financiero activo: " + type.getName());
+        for (String path : List.of("/api/ventas", "/api/pagos", "/api/ajustes", "/api/aplicaciones-pago",
+                "/ventas", "/pagos", "/api/usuarios"))
             assertEquals(403, get(path, "admin.test", password).statusCode());
     }
     @Test @Order(6) void identidadPreservaContratoBytesUtf8YPermisosPorInterfaz() throws Exception {
