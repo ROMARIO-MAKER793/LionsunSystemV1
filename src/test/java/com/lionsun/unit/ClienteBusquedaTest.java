@@ -6,7 +6,7 @@ import com.lionsun.clientes.mapper.ClienteMapper;
 import com.lionsun.clientes.repository.ClienteRepository;
 import com.lionsun.clientes.service.impl.ClienteServiceImpl;
 import com.lionsun.operaciones.service.EjecutorOperacion;
-import com.lionsun.repository.UsuarioRepository;
+import com.lionsun.identidad.repository.UsuarioRepository;
 import java.time.Clock;
 import java.util.List;
 import org.junit.jupiter.api.Test;

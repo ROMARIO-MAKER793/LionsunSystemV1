@@ -1,5 +1,7 @@
 package com.lionsun.entity;
 
+import com.lionsun.identidad.entity.Usuario;
+
 import com.lionsun.clientes.entity.Cliente;
 
 

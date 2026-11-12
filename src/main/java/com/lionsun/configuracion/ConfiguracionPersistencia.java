@@ -1,13 +1,13 @@
 package com.lionsun.configuracion;
 
 import com.lionsun.clientes.entity.Cliente;
-import com.lionsun.entity.Usuario;
+import com.lionsun.identidad.entity.Usuario;
 import com.lionsun.clientes.repository.ClienteRepository;
 import com.lionsun.auditoria.entity.HistorialCambio;
 import com.lionsun.auditoria.repository.HistorialCambioRepository;
 import com.lionsun.operaciones.entity.Operacion;
 import com.lionsun.operaciones.repository.OperacionRepository;
-import com.lionsun.repository.UsuarioRepository;
+import com.lionsun.identidad.repository.UsuarioRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
@@ -20,7 +20,7 @@ import org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes;
 @EnableJpaRepositories(basePackageClasses = {UsuarioRepository.class, ClienteRepository.class,
         OperacionRepository.class, HistorialCambioRepository.class},
         excludeFilters = @ComponentScan.Filter(type = FilterType.REGEX, pattern = {
-                "com\\.lionsun\\.repository\\.(?!UsuarioRepository$).*",
+                "com\\.lionsun\\.identidad\\.repository\\.(?!UsuarioRepository$).*",
                 "com\\.lionsun\\.clientes\\.repository\\.(?!ClienteRepository$).*",
                 "com\\.lionsun\\.operaciones\\.repository\\.(?!OperacionRepository$).*",
                 "com\\.lionsun\\.auditoria\\.repository\\.(?!HistorialCambioRepository$).*"

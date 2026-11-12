@@ -1,4 +1,4 @@
-package com.lionsun.f1;
+package com.lionsun.identidad.bootstrap;
 
 import java.util.Map;
 import org.springframework.context.ApplicationContext;

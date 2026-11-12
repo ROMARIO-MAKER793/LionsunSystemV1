@@ -1,4 +1,4 @@
-package com.lionsun.enums;
+package com.lionsun.identidad.entity;
 
 public enum RolUsuario {
 	

@@ -14,7 +14,7 @@ import com.lionsun.clientes.entity.Cliente;
 import com.lionsun.clientes.mapper.ClienteMapper;
 import com.lionsun.clientes.repository.ClienteRepository;
 import com.lionsun.clientes.service.ClienteService;
-import com.lionsun.repository.UsuarioRepository;
+import com.lionsun.identidad.repository.UsuarioRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;

@@ -1,9 +1,9 @@
-package com.lionsun.entity;
+package com.lionsun.identidad.entity;
 
 import java.time.Instant;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import com.lionsun.enums.RolUsuario;
+import com.lionsun.identidad.entity.RolUsuario;
 import jakarta.persistence.Column;
 import jakarta.persistence.Id;
 import jakarta.persistence.GeneratedValue;

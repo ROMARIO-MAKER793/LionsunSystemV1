@@ -1,6 +1,6 @@
-package com.lionsun.dto.request;
+package com.lionsun.identidad.dto;
 
-import com.lionsun.enums.RolUsuario;
+import com.lionsun.identidad.entity.RolUsuario;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -8,19 +8,21 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * Request para crear un usuario del sistema
+ * Response de usuario hacia frontend
  */
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class UsuarioCreateRequest {
+public class UsuarioResponse {
+
+    private Integer id;
 
     private String nombre;
 
     private String username;
 
-    private String password;
-
     private RolUsuario rol;
+
+    private Boolean activo;
 }

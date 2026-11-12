@@ -2,6 +2,7 @@ package com.lionsun.unit;
 
 import com.lionsun.configuracion.ConfiguracionReloj;
 import com.lionsun.configuracion.ConfiguracionSeguridad;
+import com.lionsun.configuracion.ConfiguracionErroresValidacion;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
@@ -20,7 +21,7 @@ class ConfiguracionTecnicaTest {
     @Test
     void contextoNoWebConservaEncoderBootstrapYRelojUtcSinInfraestructuraHttp() {
         try (var context = new AnnotationConfigApplicationContext(
-                ConfiguracionSeguridad.class, ConfiguracionReloj.class)) {
+                ConfiguracionSeguridad.class, ConfiguracionReloj.class, ConfiguracionErroresValidacion.class)) {
             var encoder = context.getBean(PasswordEncoder.class);
             String hash = encoder.encode("ContrasenaDePrueba123");
             assertTrue(hash.startsWith("$2a$12$"));
@@ -28,6 +29,13 @@ class ConfiguracionTecnicaTest {
             assertEquals(ZoneOffset.UTC, context.getBean(Clock.class).getZone());
             assertTrue(context.getBeansOfType(SecurityFilterChain.class).isEmpty());
             assertTrue(context.getBeansOfType(UserDetailsService.class).isEmpty());
+            assertTrue(context.getBeansOfType(ConfiguracionErroresValidacion.class).isEmpty());
+            // Method security ya importa AuthorizationProxyWebConfiguration en el contexto previo.
+            try (var baseline = new AnnotationConfigApplicationContext(
+                    ConfiguracionSeguridad.class, ConfiguracionReloj.class)) {
+                assertEquals(baseline.getBeansOfType(org.springframework.web.servlet.config.annotation.WebMvcConfigurer.class).keySet(),
+                        context.getBeansOfType(org.springframework.web.servlet.config.annotation.WebMvcConfigurer.class).keySet());
+            }
         }
     }
 

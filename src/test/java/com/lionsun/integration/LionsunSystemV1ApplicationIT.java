@@ -1,12 +1,16 @@
 package com.lionsun.integration;
 
 import com.lionsun.LionsunSystemV1Application;
-import com.lionsun.entity.Usuario;
-import com.lionsun.enums.RolUsuario;
-import com.lionsun.f1.FirstAdministrator;
-import com.lionsun.repository.UsuarioRepository;
+import com.lionsun.identidad.entity.Usuario;
+import com.lionsun.identidad.entity.RolUsuario;
+import com.lionsun.identidad.service.PrimerAdministradorService;
+import com.lionsun.identidad.repository.UsuarioRepository;
 import com.lionsun.testsupport.ContainerOnlyDriver;
 import com.lionsun.testsupport.IsolatedSqlServer;
+import com.lionsun.testsupport.CapturaLogs;
+import com.lionsun.configuracion.ConfiguracionErroresValidacion;
+import com.lionsun.configuracion.ResolverValidacionVendedor;
+import ch.qos.logback.classic.Level;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.persistence.EntityManagerFactory;
 import java.net.*;
@@ -121,6 +125,12 @@ class LionsunSystemV1ApplicationIT {
         assertEquals(Set.of("usuarioRepository", "clienteRepository", "operacionRepository", "historialCambioRepository"),
                 context.getBeansOfType(org.springframework.data.repository.Repository.class).keySet());
         assertEquals(1, context.getBeansOfType(com.lionsun.clientes.service.ClienteService.class).size());
+        assertEquals(1, context.getBeansOfType(com.lionsun.identidad.service.UsuarioService.class).size());
+        assertEquals(1, context.getBeansOfType(PrimerAdministradorService.class).size());
+        assertTrue(org.springframework.aop.support.AopUtils.isAopProxy(
+                context.getBean(com.lionsun.identidad.service.UsuarioService.class)));
+        assertTrue(org.springframework.aop.support.AopUtils.isAopProxy(
+                context.getBean(PrimerAdministradorService.class)));
         assertTrue(org.springframework.aop.support.AopUtils.isAopProxy(
                 context.getBean(com.lionsun.clientes.service.ClienteService.class)));
         assertEquals(1, context.getBeansOfType(com.lionsun.operaciones.service.EjecutorOperacion.class).size());
@@ -142,13 +152,13 @@ class LionsunSystemV1ApplicationIT {
         }
     }
     @Test @Order(2) void bootstrapCreatesOneAdministratorAndStoresOnlyBcrypt() {
-        context.getBean(FirstAdministrator.class).create("Administrador de prueba", "Admin.Test", password);
-        assertThrows(IllegalStateException.class, () -> context.getBean(FirstAdministrator.class)
-                .create("Otro", "otro.admin", password));
+        context.getBean(PrimerAdministradorService.class).crear("Administrador de prueba", "Admin.Test", password);
+        assertThrows(IllegalStateException.class, () -> context.getBean(PrimerAdministradorService.class)
+                .crear("Otro", "otro.admin", password));
         var administrator = users().findByUsername("admin.test").orElseThrow();
         assertEquals(RolUsuario.ADMINISTRADOR, administrator.getRol());
         assertNotEquals(password, administrator.getPasswordHash());
-        assertTrue(administrator.getPasswordHash().startsWith("$2"));
+        assertTrue(administrator.getPasswordHash().startsWith("$2a$12$"));
         assertTrue(context.getBean(PasswordEncoder.class).matches(password, administrator.getPasswordHash()));
         assertNotNull(administrator.getCreadoEn()); assertNotNull(administrator.getVersion());
         users().saveAndFlush(Usuario.builder().nombre("Vendedor de prueba").username("seller.test")
@@ -187,12 +197,55 @@ class LionsunSystemV1ApplicationIT {
     @Test @Order(6) void legacyFinancialEndpointsAndServicesAreAbsent() throws Exception {
         var mappings = context.getBean("requestMappingHandlerMapping", RequestMappingHandlerMapping.class);
         assertTrue(mappings.getHandlerMethods().values().stream().allMatch(handler ->
-                handler.getBeanType().getName().startsWith("com.lionsun.f1.")
+                handler.getBeanType().equals(com.lionsun.identidad.controller.UsuarioController.class)
                 || handler.getBeanType().equals(com.lionsun.clientes.controller.ClienteController.class)
                 || handler.getBeanType().getName().startsWith("org.springframework.boot.")));
         assertFalse(context.containsBean("ventaServiceImpl")); assertFalse(context.containsBean("pagoRepository"));
         for (String path : List.of("/api/ventas", "/api/pagos", "/ventas", "/pagos", "/api/usuarios"))
             assertEquals(403, get(path, "admin.test", password).statusCode());
+    }
+    @Test @Order(6) void identidadPreservaContratoBytesUtf8YPermisosPorInterfaz() throws Exception {
+        var service = context.getBean(com.lionsun.identidad.service.UsuarioService.class);
+        var security = org.springframework.security.core.context.SecurityContextHolder.getContext();
+        try {
+            security.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                    "seller.test", "unused", org.springframework.security.core.authority.AuthorityUtils
+                            .createAuthorityList("ROLE_VENDEDOR")));
+            assertThrows(org.springframework.security.access.AccessDeniedException.class, service::listar);
+            assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                    () -> service.crearVendedor(new com.lionsun.identidad.dto.CrearVendedorRequest(
+                            "Prueba", "forbidden.seller", password)));
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+        long before = users().count();
+        String overBytes = json.writeValueAsString(Map.of("nombre", "Prueba", "username", "bytes.rejected",
+                "password", "\u00e1".repeat(37)));
+        var invalid = post(overBytes, "admin.test", true);
+        assertEquals(400, invalid.statusCode());
+        assertEquals(json.readTree("{\"error\":\"Solicitud inválida\"}"), json.readTree(invalid.body()));
+        assertEquals(before, users().count());
+        String accepted = json.writeValueAsString(Map.of("nombre", "  Prueba  ", "username", "BYTES.SELLER",
+                "password", "\u00e1".repeat(36)));
+        var created = post(accepted, "admin.test", true);
+        assertEquals(201, created.statusCode());
+        var fields = new HashSet<String>();
+        json.readTree(created.body()).propertyNames().forEach(fields::add);
+        assertEquals(Set.of("id", "nombre", "username", "rol", "activo"), fields);
+        assertEquals("Prueba", json.readTree(created.body()).get("nombre").asText());
+        assertEquals("bytes.seller", json.readTree(created.body()).get("username").asText());
+        assertFalse(created.body().contains("password"));
+        assertFalse(created.body().contains("$2"));
+        var user = users().findByUsername("bytes.seller").orElseThrow();
+        assertTrue(user.getPasswordHash().startsWith("$2a$12$"));
+        assertTrue(context.getBean(PasswordEncoder.class).matches("\u00e1".repeat(36), user.getPasswordHash()));
+        assertNotNull(user.getCreadoEn());
+        assertNull(user.getActualizadoEn());
+        long version = user.getVersion();
+        user.setNombre("Prueba actualizada");
+        user = users().saveAndFlush(user);
+        assertNotNull(user.getActualizadoEn());
+        assertEquals(version + 1, user.getVersion());
     }
     @Test @Order(7) void driverRejectsAnyUnregisteredDestinationBeforeConnecting() {
         int before = ContainerOnlyDriver.CONNECTIONS.get();
@@ -204,6 +257,97 @@ class LionsunSystemV1ApplicationIT {
         var dataSource = context.getBean(HikariDataSource.class);
         assertEquals(ContainerOnlyDriver.class.getName(), dataSource.getDriverClassName());
         assertEquals(capability, dataSource.getJdbcUrl());
+    }
+    @Test @Order(6) void validacionPasswordNoSeRegistraYConservaHttp() throws Exception {
+        var composite = context.getBean("handlerExceptionResolver",
+                org.springframework.web.servlet.handler.HandlerExceptionResolverComposite.class);
+        var original = new ArrayList<>(composite.getExceptionResolvers());
+        assertEquals(1, context.getBeansOfType(ConfiguracionErroresValidacion.class).size());
+        assertEquals(1, original.stream().filter(r -> r instanceof ResolverValidacionVendedor).count());
+        int protectedIndex = java.util.stream.IntStream.range(0, original.size())
+                .filter(i -> original.get(i) instanceof ResolverValidacionVendedor).findFirst().orElseThrow();
+        assertEquals(org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver.class,
+                original.get(protectedIndex + 1).getClass());
+
+        String shortSecret = UUID.randomUUID().toString().substring(0, 8);
+        String longSecret = UUID.randomUUID() + UUID.randomUUID().toString() + "synthetic";
+        String validSecret = UUID.randomUUID().toString();
+        String overBytes = "\u00e1".repeat(37);
+        String acceptedBytes = "\u00e1".repeat(36);
+        var markers = List.of(shortSecret, longSecret, validSecret, overBytes, acceptedBytes,
+                "broken pipe", "connection reset by peer");
+        var bodies = new ArrayList<String>();
+        bodies.add(json.writeValueAsString(Map.of("nombre", "Prueba", "username", "security.invalid")));
+        var withNull = new HashMap<String, Object>();
+        withNull.put("nombre", "Prueba"); withNull.put("username", "security.invalid"); withNull.put("password", null);
+        bodies.add(json.writeValueAsString(withNull));
+        for (String secret : List.of(shortSecret, longSecret, "broken pipe"))
+            bodies.add(json.writeValueAsString(Map.of("nombre", "Prueba", "username", "security.invalid", "password", secret)));
+        bodies.add(json.writeValueAsString(Map.of("nombre", " ", "username", "x", "password", shortSecret)));
+        bodies.add(json.writeValueAsString(Map.of("nombre", " ", "username", "security.invalid", "password", validSecret)));
+        bodies.add(json.writeValueAsString(Map.of("nombre", "Prueba", "username", "x", "password", validSecret)));
+        bodies.add(json.writeValueAsString(Map.of("nombre", " ", "username", "security.invalid", "password", "connection reset by peer")));
+        bodies.add(json.writeValueAsString(Map.of("nombre", "Prueba", "username", "security.invalid", "password", overBytes)));
+
+        // Referencia HTTP con el resolver estándar, en este servidor y sin desactivar seguridad.
+        // Solo se apaga su categoría durante la referencia para no emitir el defecto conocido.
+        var baselineLogger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(
+                org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver.class);
+        Level previous = baselineLogger.getLevel();
+        var baseline = new ArrayList<HttpResponse<String>>();
+        long before = users().count();
+        try {
+            baselineLogger.setLevel(Level.OFF);
+            composite.setExceptionResolvers(original.stream().filter(r -> !(r instanceof ResolverValidacionVendedor)).toList());
+            for (String body : bodies) baseline.add(post(body, "admin.test", true));
+        } finally {
+            composite.setExceptionResolvers(original);
+            baselineLogger.setLevel(previous);
+        }
+        assertEquals(before, users().count());
+        for (Level level : List.of(Level.WARN, Level.DEBUG)) {
+            try (var logs = new CapturaLogs(level)) {
+                for (int i = 0; i < bodies.size(); i++) {
+                    var actual = post(bodies.get(i), "admin.test", true);
+                    assertEquals(400, actual.statusCode());
+                    assertEquals(baseline.get(i).statusCode(), actual.statusCode());
+                    var expectedJson = (tools.jackson.databind.node.ObjectNode) json.readTree(baseline.get(i).body());
+                    var actualJson = (tools.jackson.databind.node.ObjectNode) json.readTree(actual.body());
+                    if (expectedJson.has("timestamp")) {
+                        assertTrue(actualJson.has("timestamp"));
+                        assertTrue(actualJson.get("timestamp").isString());
+                    }
+                    expectedJson.remove("timestamp"); actualJson.remove("timestamp");
+                    // No se imprime el cuerpo si falla: podría contener un marcador sensible.
+                    assertTrue(expectedJson.equals(actualJson), "Cambió el contrato JSON de validación");
+                    var expectedHeaders = new TreeMap<>(baseline.get(i).headers().map());
+                    var actualHeaders = new TreeMap<>(actual.headers().map());
+                    expectedHeaders.remove("date"); actualHeaders.remove("date");
+                    assertTrue(expectedHeaders.equals(actualHeaders), "Cambiaron las cabeceras de validación");
+                    for (String marker : markers) assertFalse(actual.body().contains(marker), "Respuesta con marcador sensible");
+                }
+                assertEquals(before, users().count());
+                assertTrue(logs.contiene("password"));
+                assertTrue(logs.contiene("Size"));
+                assertTrue(logs.contiene("NotNull"));
+                assertTrue(logs.contiene("nombre"));
+                assertTrue(logs.contiene("NotBlank"));
+                assertTrue(logs.contiene("username"));
+                assertTrue(logs.contiene("Pattern"));
+                logs.verificarAusencia(markers);
+            }
+        }
+        try (var logs = new CapturaLogs(Level.DEBUG)) {
+            String body = json.writeValueAsString(Map.of("nombre", "Prueba segura", "username", "security.valid", "password", acceptedBytes));
+            var created = post(body, "admin.test", true);
+            assertEquals(201, created.statusCode());
+            assertFalse(created.body().contains("password"));
+            assertFalse(created.body().contains("$2"));
+            assertFalse(created.body().contains(acceptedBytes));
+            assertEquals(200, get("/api/auth/me", "security.valid", acceptedBytes).statusCode());
+            assertEquals(RolUsuario.VENDEDOR, users().findByUsername("security.valid").orElseThrow().getRol());
+            logs.verificarAusencia(markers);
+        }
     }
     @Test @Order(20) void secondBootPreservesUsersAndDoesNotRecreateTables() throws Exception {
         int customerCount=scalar("SELECT COUNT(*) FROM dbo.cliente"), operationCount=scalar("SELECT COUNT(*) FROM dbo.operacion"), historyCount=scalar("SELECT COUNT(*) FROM dbo.historial_cambio");

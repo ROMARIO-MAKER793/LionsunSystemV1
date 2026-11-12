@@ -1,6 +1,6 @@
 package com.lionsun.configuracion;
 
-import com.lionsun.repository.UsuarioRepository;
+import com.lionsun.identidad.repository.UsuarioRepository;
 import java.util.Locale;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;

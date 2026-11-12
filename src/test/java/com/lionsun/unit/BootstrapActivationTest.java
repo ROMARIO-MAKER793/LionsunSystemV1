@@ -1,8 +1,8 @@
 package com.lionsun.unit;
 
-import com.lionsun.f1.BootstrapActivation;
-import com.lionsun.f1.BootstrapRunner;
-import com.lionsun.f1.FirstAdministrator;
+import com.lionsun.identidad.bootstrap.BootstrapActivation;
+import com.lionsun.identidad.bootstrap.BootstrapRunner;
+import com.lionsun.identidad.service.PrimerAdministradorService;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -29,7 +29,7 @@ class BootstrapActivationTest {
     }
 
     @Test void webContextIsRejectedBeforeReadingSecretsOrCreatingAnAdministrator() {
-        FirstAdministrator administrator = mock(FirstAdministrator.class);
+        PrimerAdministradorService administrator = mock(PrimerAdministradorService.class);
         Environment environment = mock(Environment.class);
         var runner = new BootstrapRunner(administrator, environment, mock(WebApplicationContext.class));
         assertThrows(IllegalStateException.class, runner::run);
@@ -37,14 +37,14 @@ class BootstrapActivationTest {
     }
 
     @Test void nonWebRunnerPassesExternalCredentialsWithoutLoggingThem() {
-        FirstAdministrator administrator = mock(FirstAdministrator.class);
+        PrimerAdministradorService administrator = mock(PrimerAdministradorService.class);
         Environment environment = mock(Environment.class);
         String password = UUID.randomUUID().toString();
         when(environment.getRequiredProperty("LIONSUN_ADMIN_NAME")).thenReturn("Prueba");
         when(environment.getRequiredProperty("LIONSUN_ADMIN_USERNAME")).thenReturn("admin.test");
         when(environment.getRequiredProperty("LIONSUN_ADMIN_PASSWORD")).thenReturn(password);
         new BootstrapRunner(administrator, environment, mock(ApplicationContext.class)).run();
-        verify(administrator).create("Prueba", "admin.test", password);
+        verify(administrator).crear("Prueba", "admin.test", password);
         verifyNoMoreInteractions(administrator);
     }
 }
