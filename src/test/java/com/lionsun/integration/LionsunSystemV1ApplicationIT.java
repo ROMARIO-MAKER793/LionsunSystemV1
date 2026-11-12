@@ -200,11 +200,11 @@ class LionsunSystemV1ApplicationIT {
                 handler.getBeanType().equals(com.lionsun.identidad.controller.UsuarioController.class)
                 || handler.getBeanType().equals(com.lionsun.clientes.controller.ClienteController.class)
                 || handler.getBeanType().getName().startsWith("org.springframework.boot.")));
-        for (Class<?> type : List.of(com.lionsun.repository.VentaRepository.class,
-                com.lionsun.repository.AjusteRepository.class, com.lionsun.repository.PagoRepository.class,
-                com.lionsun.repository.AplicacionPagoRepository.class,
-                com.lionsun.services.AjusteService.class, com.lionsun.services.PagoService.class,
-                com.lionsun.services.AplicacionPagoService.class))
+        for (Class<?> type : List.of(com.lionsun.guias.repository.VentaRepository.class,
+                com.lionsun.guias.repository.AjusteRepository.class, com.lionsun.cobranzas.repository.PagoRepository.class,
+                com.lionsun.cobranzas.repository.AplicacionPagoRepository.class,
+                com.lionsun.guias.service.AjusteService.class, com.lionsun.cobranzas.service.PagoService.class,
+                com.lionsun.cobranzas.service.AplicacionPagoService.class))
             assertTrue(context.getBeansOfType(type).isEmpty(), () -> "Componente financiero activo: " + type.getName());
         for (String path : List.of("/api/ventas", "/api/pagos", "/api/ajustes", "/api/aplicaciones-pago",
                 "/ventas", "/pagos", "/api/usuarios"))

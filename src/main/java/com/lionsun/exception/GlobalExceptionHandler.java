@@ -1,5 +1,7 @@
 package com.lionsun.exception;
 
+import com.lionsun.compartido.exception.ExcepcionNegocio;
+
 import java.time.LocalDateTime;
 import java.util.Map;
 
@@ -18,8 +20,8 @@ public class GlobalExceptionHandler {
     ========================================
     */
 	
-	@ExceptionHandler(BusinessException.class)
-	public ResponseEntity<Map<String, Object>> handleBusinessException(BusinessException ex){
+	@ExceptionHandler(ExcepcionNegocio.class)
+	public ResponseEntity<Map<String, Object>> handleBusinessException(ExcepcionNegocio ex){
 		
 		Map<String, Object> errorResponse = Map.of("timestamp", LocalDateTime.now(),
 													"message","Ocurrió un error interno en el servidor", "status",
