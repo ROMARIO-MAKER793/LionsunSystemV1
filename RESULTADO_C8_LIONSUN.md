@@ -4,6 +4,10 @@ Fecha: 12 de noviembre de 2026. Verificación sobre HEAD 3476565, rama auditoria
 
 ## Dictamen
 
+**Estado vigente tras la limpieza final del 13/11/2026:** el responsable aprobó la verificación funcional de las 58 pruebas y autorizó retirar el GlobalExceptionHandler inactivo. La clase se eliminó sin consumidores ni cambios funcionales; compilación completa y 13 pruebas dirigidas adicionales aprobadas. La última sección documenta esta actuación. Las advertencias Hikari/JDBC permanecen sin causa demostrada. Las anotaciones siguientes se conservan como historial.
+
+**Actualización final del 13/11/2026:** tras autorización expresa de continuación sobre HEAD 643bfbc, aprobaron las 19 integraciones completas y el smoke (1), sin fallos, errores ni omisiones. Las 38 unitarias previamente aprobadas no se repitieron. Total verificado entre ambas etapas: 58 pruebas aprobadas. Se observó una advertencia Hikari de conexión cerrada y un aviso JDBC de socket cerrado, sin HY008 ni fallo de pruebas; su causa no está demostrada. C8 continúa pendiente de revisión y aprobación del responsable, con GlobalExceptionHandler antiguo pendiente de retirada estructural. La última sección contiene los resultados actuales; el dictamen siguiente corresponde exclusivamente a la ejecución histórica del 12/11.
+
 **C8 no aprobada para cierre. Ejecución detenida con autorización posterior.** Las unitarias aprobaron, pero la integración conjunta presentó un criterio de concurrencia incumplido, varios timeouts JDBC y una espera sin límite en el caso de segundo arranque. No se generó un resultado final JUnit/Failsafe de C8. La interrupción cerró sus procesos y el contenedor efímero ya no existe. Además permanece un pendiente estructural inactivo. No se modifica código, configuración, requisitos, diseño futuro ni migraciones.
 
 ## Arquitectura e inventario
@@ -393,3 +397,148 @@ Recomendación mínima para completar C8: solicitar autorización separada para 
 Docker se comprobó vacío entre las dos ejecuciones y al final; cierre normal de fixtures, sin parada forzada ni recursos persistentes. Logs, XML, snapshots y f2-auth-report.txt propios de cada ejecución permanecen en sus directorios; los reports-before y auth-report-before.txt son respaldo histórico, no resultados de la nueva ejecución. La evidencia del C8 fallido y de concurrencia anterior se conserva aparte. No se ejecutó una tercera prueba ni se eliminó GlobalExceptionHandler.
 
 Estado final: solo RESULTADO_C8_LIONSUN.md nuevo/actualizado, índice vacío, HEAD 3476565, sin cambios de código/pruebas/configuración/migraciones, commit/push o F3. C8 sigue no aprobada; se detiene el trabajo y se espera autorización.
+
+## Nueva ejecución única autorizada — 13 de noviembre de 2026
+
+### Comprobaciones previas y plan de ejecución
+
+Se retoma desde auditoria-lionsun, HEAD 643bfbc, árbol e índice limpios. Lectura de AGENTS.md, arquitectura e informe histórico. Java OpenJDK JBR 21.0.8 explícito, Maven Wrapper y Docker Desktop motor 29.7.2 disponibles. No había procesos Java Maven/Failsafe ni contenedores activos en la comprobación previa. No se identificaron archivos inesperados ni dependencias faltantes.
+
+Inventario: nueve clases unitarias (38 casos), LionsunSystemV1ApplicationIT (19 casos) y SqlServerContainerSmokeIT (un caso). Se planifican tres etapas secuenciales: unitarias completas; clase de aplicación completa, sin selector de métodos; smoke únicamente si la etapa de aplicación aprueba. Se mantienen configuración y parámetros originales. No se ejecutan dos Maven simultáneamente ni se comparten contenedores persistentes.
+
+Criterio comunicado de detención: ante espera sin avance, capturar evidencia breve y confirmar persistencia mediante dos pilas separadas antes de interrumpir. Es un criterio externo de cancelación, no un cambio de timeout, locks, transacciones o assertions. No hubo necesidad de aplicarlo: la sesión quedó interrumpida por la recuperación del servidor antes de disponer de una espera persistente del producto demostrada.
+
+### Resultados reales
+
+| Etapa | Resultado | Fallos/errores/omisiones | Duración Maven |
+|---|---|---|---|
+| Unitarias completas | 38/38 aprobadas, BUILD SUCCESS | 0 / 0 / 0 | 17.498 s |
+| Integración de aplicación completa | Iniciada, interrumpida durante preparación del contenedor; sin resultados JUnit nuevos | No contabilizables sin reporte final; no se declaran 19 aprobadas ni 19 omitidas | Sin duración final disponible |
+| Smoke | No ejecutado: no se cumplió la condición de integración satisfactoria | No alcanzado; no es @Disabled ni un resultado JUnit skipped | No aplica |
+
+Comando unitario: Maven Wrapper -B -ntp test. Evidencia preservada en target/c8-final-20261113/unit.log y unit-reports. Se verificó el ciclo de compilación sin cambiar exclusiones o fuentes. La validación unitaria cubre bootstrap no web, configuración técnica, contratos, normalización/huellas y logging seguro; no sustituye los casos HTTP/SQL de integración.
+
+Comando de aplicación: Maven Wrapper -B -ntp -Pintegration -Dit.test=LionsunSystemV1ApplicationIT test-compile failsafe:integration-test failsafe:verify. Se ejecutó una sola vez. No se seleccionó un subconjunto de sus métodos ni se repitió Surefire. Estaba previsto un observador externo de solo lectura de sesiones, esperas, transacciones y recursos tras detectar el contexto iniciado, sin texto SQL ni parámetros sensibles. No llegó a producir snapshots: falta en el log el evento Started ForkedBooter.
+
+El log application.log registra creación/inicio del contenedor mcr.microsoft.com/mssql/server:2022-CU20-ubuntu-22.04 a las 09:20:29.591, ID 00b8a282f4fe6284f52b202db2221b3dbee56c7d7601c6866de0f7405975e7ee. No registra SQL Server listo, arranque de Spring, migraciones ni resultado de los cuerpos de test. El último tramo (09:20:34) contiene avisos de prelogin: Unexpected end of prelogin response after 0 bytes read. Son observaciones durante la espera inicial de Testcontainers; no permiten atribuir una regresión ni afirmar recurrencia del HY008 histórico. No se registran HY008, QueryTimeoutException o avisos Hikari de retraso en este log parcial; tampoco se interpreta su ausencia como aprobación, porque no se alcanzó el contexto de aplicación.
+
+### Recuperación y preservación
+
+El servidor de Codex notificó un reinicio que interrumpió el turno. Al recuperar se comprobaron procesos y Docker antes de cualquier acción: no había Maven/Failsafe ni contenedores activos. No se lanzó otra integración ni smoke. No hay un código de salida final Maven ni un BUILD FAILURE/SUCCESS que pueda atribuirse a una assertion de esta integración; no se inventa su causa de terminación más allá de la interrupción conocida y el estado observado.
+
+Se preservó application-interrupted-copy.log y failsafe-after-recovery dentro del directorio de esta ejecución. Los reportes Failsafe globales presentes son anteriores (aplicación del 12/11 a las 13:40, cinco métodos; smoke del 11/11) y se excluyen de la contabilización actual. Las capturas históricas y reproducciones dirigidas anteriores se conservan sin presentarlas como resultados de la nueva suite.
+
+Comprobación final registrada en resource-state-after-recovery.txt a las 09:32:14: matchingMavenProcesses=0 y sqlContainerMatchesIncludingStopped=0 para el ID concreto. No se reinició, eliminó ni detuvo manualmente ningún recurso ajeno. No se accedió a bases persistentes ni se modificó configuración para recuperar la ejecución. No hay evidencia de nuevas sesiones, transacciones abiertas o deadlock que pueda recogerse después del cierre del contenedor.
+
+### Estado de cierre y pendientes
+
+La prueba conjunta de contratos HTTP/JSON, seguridad, auditoría, idempotencia, rollback, concurrencia, búsquedas, cuatro entidades/repositorios y aislamiento financiero no queda renovada por esta ejecución interrumpida. Se conservan las evidencias anteriores con sus límites, pero no se las suma como si fueran la suite completa actual. V1/V2 siguen idénticas a F2 mediante comparación de blobs actuales; no hay cambios de esquema, código, pruebas, POM o propiedades.
+
+GlobalExceptionHandler permanece como pendiente de retirada estructural **separado del incidente de ejecución**: sigue inactivo y no se eliminó. No se ha autorizado F3, commit ni push. C8 continúa pendiente; una nueva ejecución tras esta interrupción requeriría autorización expresa, no se repite automáticamente.
+
+Solo se modifica RESULTADO_C8_LIONSUN.md, sobre HEAD 643bfbc. Índice vacío, sin cambios funcionales, commit o push. Se informa de la interrupción y se detiene el trabajo.
+
+### Unitarias del 13/11 — resultados por clase
+
+| Clase | Ejecutadas | Fallos | Errores | Omitidas | Tiempo s |
+|---|---:|---:|---:|---:|---:|
+| com.lionsun.unit.BootstrapActivationTest | 4 | 0 | 0 | 0 | 2.064 |
+| com.lionsun.unit.CanonicalCommandTest | 3 | 0 | 0 | 0 | 1.007 |
+| com.lionsun.unit.ClienteBusquedaTest | 4 | 0 | 0 | 0 | 0.609 |
+| com.lionsun.unit.ClienteContratoTest | 3 | 0 | 0 | 0 | 1.355 |
+| com.lionsun.unit.ConfiguracionTecnicaTest | 2 | 0 | 0 | 0 | 3.8 |
+| com.lionsun.unit.IdentidadContratoTest | 2 | 0 | 0 | 0 | 0.063 |
+| com.lionsun.unit.IntegrationDatabaseAccessPolicyTest | 11 | 0 | 0 | 0 | 0.167 |
+| com.lionsun.unit.MonetaryPrecisionTest | 3 | 0 | 0 | 0 | 0.023 |
+| com.lionsun.unit.ResolverValidacionVendedorTest | 6 | 0 | 0 | 0 | 0.291 |
+
+## Continuación autorizada del 13/11/2026 — integración completa y smoke
+
+### Preparación y alcance
+
+Rama auditoria-lionsun, HEAD 643bfbc. El único cambio preexistente era este informe; se preservó íntegramente y se guardó una copia en target/c8-continuation-20261113/report-before.md. Java explícito: JetBrains OpenJDK 21.0.8. Docker Desktop, contexto desktop-linux, motor 29.7.2. Antes de ejecutar no había procesos Maven/Failsafe ni contenedores activos. No se modificaron Java, pruebas, propiedades, POM, assertions, timeouts, locks, transacciones ni migraciones. No se repitieron las unitarias.
+
+Se realizó una única ejecución de los 19 métodos de LionsunSystemV1ApplicationIT y, después de su éxito y cierre de recursos, una única ejecución de SqlServerContainerSmokeIT. Comandos: Maven Wrapper -B -ntp -Pintegration -Dit.test=<clase> test-compile failsafe:integration-test failsafe:verify. Esta selección abarca las dos clases de integración, de forma secuencial; no selecciona métodos parciales ni ejecuta Surefire. No hubo repetición automática.
+
+### Resultados por conjunto
+
+| Conjunto | Aprobadas | Fallos | Errores | Omitidas | Duración Maven |
+|---|---:|---:|---:|---:|---|
+| Unitarias anteriores, sin repetir | 38 | 0 | 0 | 0 | 17.498 s |
+| Integración completa de aplicación | 19 | 0 | 0 | 0 | 10 min 1 s |
+| Smoke SQL Server | 1 | 0 | 0 | 0 | 46.660 s |
+
+Ambas ejecuciones nuevas terminaron BUILD SUCCESS y código de salida 0. Tiempo JUnit del conjunto de aplicación: 582.5 s; smoke: 29.99 s. Los tiempos Maven incluyen preparación y cierre, por lo que difieren de los tiempos de métodos. Las 58 pruebas acumuladas corresponden a las 38 unitarias previas y las 20 de esta continuación; no se suman reproducciones históricas.
+
+### Resultados individuales nuevos
+
+Todos los métodos siguientes aprobaron, con cero fallos, errores y omisiones. Tiempos extraídos de sus XML nuevos, no de reportes históricos.
+
+| Método | Tiempo s |
+|---|---:|
+| flywayMigratesV1AndV2AndHibernateValidatesOnlyActiveSlice | 0.874 |
+| bootstrapCreatesOneAdministratorAndStoresOnlyBcrypt | 4.145 |
+| correctIncorrectMissingAndInactiveAuthentication | 6.944 |
+| administratorAllowedSellerDeniedAndCsrfRequired | 10.149 |
+| arbitraryAdministratorRoleAndInvalidInputAreRejected | 3.917 |
+| identidadPreservaContratoBytesUtf8YPermisosPorInterfaz | 5.529 |
+| legacyFinancialEndpointsAndServicesAreAbsent | 6.077 |
+| validacionPasswordNoSeRegistraYConservaHttp | 63.406 |
+| driverRejectsAnyUnregisteredDestinationBeforeConnecting | 0.052 |
+| customersCrudPermissionsValidationAndCanonicalReplay | 52.199 |
+| auditFailureRollsBackCustomerOperationAndKeyReservation | 7.284 |
+| concurrentSameKeyAndDifferentContentUsePersistentUniqueness | 10.376 |
+| concurrentEditsSerializeAndRejectStaleVersion | 6.454 |
+| migrationConstraintsAndExactKeysAreEnforcedBySqlServer | 9.169 |
+| editAndStateReplayRemainOriginalAndDoNotChangeCurrentVersion | 19.018 |
+| busquedasNombreDocumentoAndIncluyenInactivosYRespetanPermisos | 44.516 |
+| busquedasPaginadasYListadoSinFiltrosConservanElContrato | 46.175 |
+| busquedasTratanTextoEspecialYDocumentosComoLiterales | 47.034 |
+| secondBootPreservesUsersAndDoesNotRecreateTables | 156.284 |
+| officialDisposableSqlServerStartsAndAcceptsJdbc | 29.943 |
+
+### Evidencia de seguridad, contratos y aislamiento
+
+Los métodos aprobados verifican HTTP Basic, credenciales incorrectas/ausentes y usuarios inactivos; roles y CSRF; BCrypt y bootstrap sin recreación; contratos HTTP/JSON, límites UTF-8 y protección de password en eventos completos de logging en WARN/DEBUG. Las unitarias previas conservan la evidencia del bootstrap no web. No se expone ningún marcador sensible en este informe.
+
+También aprobaron CRUD/estado, documentos duplicados, validaciones, búsquedas por nombre y documento, filtros AND, paginación y texto especial; auditoría y rollback por fallo forzado, idempotencia/replay, unicidad persistente y concurrencia/versionado. El reporte f2-concurrency-report.txt registra twoDistinctSessionsBlocked=true en las tres carreras, con respuestas [201,201], [409,201] y [200,409]. Esto renueva la observación temporal que falló históricamente, sin demostrar por qué falló entonces.
+
+La verificación del contexto real confirmó exactamente Usuario, Cliente, Operacion e HistorialCambio y los cuatro repositories correspondientes. Venta, Ajuste, Pago y AplicacionPago y sus servicios/repositorios no se registran; las rutas financieras antiguas continúan ausentes. No se implementó F3.
+
+Testcontainers inició realmente mcr.microsoft.com/mssql/server:2022-CU20-ubuntu-22.04, SQL Server 16.0.4205.1 Developer Edition. Contenedor de aplicación: f5cc545ea9741bf54e3e9ce145b72331be1ea112ffa1ddf92874ccec00ff1abf; base aleatoria temporal lionsun_f1_926afef56ba342d086b7014a27fd7434. El smoke utilizó después otro contenedor, e25a9cdd26e65fd8242b806a139ff126fdcf0c08f4ed85d6f2b48e6050d29968, sin Spring ni migraciones. No coexistieron dos SQL Server; Ryuk es el recolector auxiliar de Testcontainers. No se accedió a bases persistentes ni hubo sustitución del motor por mocks.
+
+Flyway aplicó V1/V2 en la base nueva; en el segundo contexto validó ambas y encontró versión 2, sin migración necesaria. HikariPool-1 cerró a las 10:02:26.817; segundo contexto iniciado a las 10:03:56.050, tras 88.979 s; HikariPool-2 cerró a las 10:05:01.519. El método completo de segundo arranque duró 156.284 s y preservó usuarios, clientes, auditoría, operaciones y recibos. Los blobs de V1/V2 siguen siendo 3d436e2fc11bd80f549251629cbf31416ab34dd6 y 9515f89a7c64fa01d88a15d125063bb486542221, iguales a la referencia F2 documentada. Las únicas migraciones ejecutadas fueron las existentes sobre la base efímera.
+
+### Incidencias y límites de la evidencia
+
+No se encontraron HY008, QueryTimeoutException ni avisos Thread starvation en el log de aplicación de esta continuación. Sí reapareció una advertencia de Hikari: a las 10:04:42.976, HikariPool-2 no pudo validar ConnectionID:110 porque estaba cerrada. A las 10:04:42.972 JDBC registró Command could not be timed out, Reason: Socket closed, para SQLServerStatement:991. El aviso no contiene la consulta concreta; no permite afirmar qué SQL ejecutaba ni equipararlo a los HY008 históricos. La prueba continuó y aprobó. No se cambió maxLifetime ni ningún timeout.
+
+Durante el segundo arranque, una captura a las 10:02:30 mostró el hilo main RUNNABLE evaluando condiciones de beans Spring, no esperando una lectura JDBC. En esa observación Docker stats informó SQL CPU 48.63% y memoria 1.152 GiB de 3 GiB. Son muestras puntuales, no una serie de presión de recursos ni prueba de causa. No se recogieron nuevos snapshots DMV de transacciones/esperas fuera de la evidencia que generan las carreras; no se infiere ausencia universal de bloqueos o conexiones problemáticas. Los avisos por restricciones CHECK y UNIQUE corresponden a escenarios negativos de rollback/unicidad que aprobaron. El smoke tuvo avisos prelogin durante la preparación y después conectó satisfactoriamente.
+
+La aprobación actual no explica la causa del fallo de la suite del 12/11 ni la de la advertencia de conexión cerrada. No se demuestra una regresión concreta del código ni una causa definitiva de infraestructura. Tampoco se declara resuelta esa observación Hikari por el solo BUILD SUCCESS.
+
+### Evidencia conservada y cierre
+
+Directorio target/c8-continuation-20261113: application.log, application-reports, f2-concurrency-report.txt, f2-auth-report.txt, smoke.log, smoke-reports y f1-stage1-report.txt. Los XML pertinentes son TEST-com.lionsun.integration.LionsunSystemV1ApplicationIT.xml dentro de application-reports y TEST-com.lionsun.integration.SqlServerContainerSmokeIT.xml dentro de smoke-reports; otras copias en esos directorios pueden ser anteriores y no se contabilizan. Evidencia unitaria previa en target/c8-final-20261113. Estos artefactos locales no se incorporan a Git ni se vuelcan valores sensibles al informe.
+
+Tras el smoke, a las 10:10:23, docker ps no mostró contenedores activos y la búsqueda de procesos Maven/Failsafe no devolvió resultados. El contenedor de aplicación tampoco figuraba en docker ps -a por su ID. El cierre se realizó mediante los ciclos normales de prueba/Testcontainers, sin detener recursos ajenos ni borrar volúmenes persistentes.
+
+GlobalExceptionHandler antiguo sigue inactivo y pendiente de retirada estructural, separado de los incidentes de ejecución. No se eliminó. C8 queda con las verificaciones ejecutadas para revisión del responsable; no se declara aprobado automáticamente. Pendientes: decisión de cierre de C8, tratamiento autorizado del componente obsoleto y valoración de la advertencia Hikari antes de nuevas actuaciones. No se inicia F3.
+
+Estado Git: rama auditoria-lionsun, HEAD 643bfbc; únicamente RESULTADO_C8_LIONSUN.md modificado, sin cambios preparados, commit ni push. Se preservaron las anotaciones previas de la interrupción. No hay cambios de código, pruebas, configuración o migraciones.
+
+## Limpieza estructural final autorizada — 13/11/2026
+
+El responsable aprobó expresamente la verificación funcional de C8 (38 unitarias, 19 integraciones y 1 smoke, 58 aprobadas sin fallos ni omisiones) y autorizó únicamente retirar el GlobalExceptionHandler antiguo. Esta sección actualiza el estado vigente; las referencias anteriores a su retirada pendiente se conservan como historial.
+
+Se eliminó exclusivamente src/main/java/com/lionsun/exception/GlobalExceptionHandler.java. Antes de eliminarlo se confirmó que no estaba registrado: el único escaneo de componentes de LionsunSystemV1Application se limita a com.lionsun.identidad, la composición restante usa imports explícitos y ninguno incorpora el handler antiguo. No existían imports, referencias, registros Bean, configuraciones ni pruebas consumidoras. Las menciones encontradas fuera de la propia clase corresponden a documentación histórica y arquitectura, no a consumidores ejecutables. Tras eliminarla, la búsqueda en src no devuelve referencias al handler ni al paquete com.lionsun.exception.
+
+No se creó reemplazo. ManejadorErroresIdentidad, ManejadorErroresCliente, ConfiguracionErroresValidacion y su resolver siguen intactos. Al retirar una clase fuera de la composición del contexto, no cambia la resolución vigente de errores ni códigos HTTP, cabeceras o JSON. No se tocaron reglas, seguridad, componentes financieros, pruebas, configuración o migraciones.
+
+Verificación adicional con Java 21.0.8 explícito y Maven Wrapper: test con selección ConfiguracionTecnicaTest, ResolverValidacionVendedorTest, IdentidadContratoTest y ClienteContratoTest. Maven recompiló las 73 fuentes productivas y las 16 fuentes de prueba, release 21. Resultado BUILD SUCCESS, 29.623 s; 13 pruebas aprobadas, 0 fallos, 0 errores y 0 omitidas. Distribución: contratos cliente 3, configuración/seguridad no web 2, contratos identidad 2 y resolver de validación 6. Evidencia local: target/c8-cleanup/verification.log y reportes Surefire. El primer intento no pudo iniciar Java por una restricción de acceso y no ejecutó pruebas; la ejecución posterior autorizada fue la única que ejecutó Maven correctamente.
+
+No se ejecutó clean: se conservaron los logs y reportes previos de target, retirando únicamente el bytecode obsoleto del handler. No se repitió integración ni smoke: no hay modificación de componentes activos o riesgo funcional concreto que justifique levantar SQL Server de nuevo. Los 13 resultados adicionales se registran por separado y no se presentan como casos nuevos de la suite de 58. No se utilizó Docker ni ninguna base de datos para esta limpieza.
+
+Las advertencias Hikari/JDBC descritas anteriormente permanecen como observaciones sin causa demostrada; la retirada del handler no pretende resolverlas. Tampoco se determina retrospectivamente la causa del incidente histórico de C8. Riesgo residual: estos avisos de conexión requieren conservar su contexto para una investigación expresamente autorizada si procede. Las futuras reglas y el tratamiento de excepciones financieras pertenecen a fases todavía no autorizadas.
+
+Estado final de esta actuación: verificación funcional aprobada por el responsable y retirada estructural ejecutada. Rama auditoria-lionsun, HEAD 643bfbc; únicos archivos afectados: eliminación del handler y actualización de este informe, conservando los cambios documentales previos. Sin commit, push ni inicio de F3.
