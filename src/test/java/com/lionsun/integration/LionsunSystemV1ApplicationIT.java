@@ -386,11 +386,11 @@ class LionsunSystemV1ApplicationIT {
         var created=customer("POST","/api/clientes","{\"nombre\":\"Cliente guias\"}","seller.test","f31-client",true);
         assertEquals(201,created.statusCode());
         int cliente=json.readTree(created.body()).get("cliente").get("id").asInt();
-        String body="{\"clienteId\":"+cliente+",\"numeroGuia\":\"000123\",\"fechaEntrega\":\"2026-01-01\",\"cantidadDocenas\":12,\"importeTotal\":120.50,\"observaciones\":\"Entrega fisica\"}";
+        String body="{\"clienteId\":"+cliente+",\"numeroGuia\":\"000321\",\"fechaEntrega\":\"2026-01-01\",\"cantidadDocenas\":12,\"importeTotal\":120.50,\"observaciones\":\"Entrega fisica\"}";
         var ok=customer("POST","/api/guias",body,"seller.test","f31-one",true);
         assertEquals(201,ok.statusCode());
         var guia=json.readTree(ok.body()).get("guia");
-        assertEquals("000123",guia.get("numeroGuia").asText());
+        assertEquals("000321",guia.get("numeroGuia").asText());
         assertEquals(12,guia.get("cantidadDocenas").asInt());
         assertEquals("Entrega fisica",guia.get("observaciones").asText());
         assertEquals("NUEVA",guia.get("origen").asText());
@@ -408,8 +408,8 @@ class LionsunSystemV1ApplicationIT {
         for(String cantidad:List.of("0","-1","null","1.5","1.0","\"2\"","2147483648"))
             assertEquals(400,customer("POST","/api/guias",body.replace("\"cantidadDocenas\":12","\"cantidadDocenas\":"+cantidad),"seller.test","f31-invalid",true).statusCode());
         assertEquals(400,customer("POST","/api/guias",body.replace("\"cantidadDocenas\":12,",""),"seller.test","f31-invalid",true).statusCode());
-        for(String numero:List.of("123","１２３４５６","000123 ","1234567"))
-            assertEquals(400,customer("POST","/api/guias",body.replace("000123",numero),"seller.test","f31-invalid",true).statusCode());
+        for(String numero:List.of("123","１２３４５６","000321 ","1234567"))
+            assertEquals(400,customer("POST","/api/guias",body.replace("000321",numero),"seller.test","f31-invalid",true).statusCode());
         for(String importe:List.of("0","-1","1.001","100000000000000000.00"))
             assertEquals(400,customer("POST","/api/guias",body.replace("120.50",importe),"seller.test","f31-invalid",true).statusCode());
         assertEquals(400,customer("POST","/api/guias",body.replace("2026-01-01","2999-01-01"),"seller.test","f31-invalid",true).statusCode());
@@ -417,12 +417,12 @@ class LionsunSystemV1ApplicationIT {
         int seller=users().findByUsername("seller.test").orElseThrow().getId();
         String selected=body.substring(0,body.length()-1)+",\"vendedorId\":"+seller+"}";
         assertEquals(403,customer("POST","/api/guias",selected,"seller.test","f31-other",true).statusCode());
-        assertEquals(201,customer("POST","/api/guias",selected.replace("000123","000124"),"admin.test","f31-admin",true).statusCode());
-        assertEquals(201,customer("POST","/api/guias",body.replace("000123","000125"),"admin.test","f31-self",true).statusCode());
+        assertEquals(201,customer("POST","/api/guias",selected.replace("000321","000124"),"admin.test","f31-admin",true).statusCode());
+        assertEquals(201,customer("POST","/api/guias",body.replace("000321","000125"),"admin.test","f31-self",true).statusCode());
         assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.venta v JOIN dbo.operacion o ON o.id=v.operacion_alta_id JOIN dbo.usuario u ON u.id=o.actor_id WHERE v.numero_guia='000124' AND v.vendedor_id="+seller+" AND u.username='admin.test'"));
         int inactive=users().findByUsername("inactive.test").orElseThrow().getId();
         assertEquals(403,customer("POST","/api/guias",selected.replace("\"vendedorId\":"+seller,"\"vendedorId\":"+inactive),"admin.test","f31-inactive-seller",true).statusCode());
-        assertEquals(403,get("/api/guias","seller.test",password).statusCode());
+        assertEquals(400,get("/api/guias","seller.test",password).statusCode());
 
         for(String table:List.of("venta","ajuste","historial_cambio","operacion")) {
             int ventas=scalar("SELECT COUNT(*) FROM dbo.venta"), ajustes=scalar("SELECT COUNT(*) FROM dbo.ajuste");
@@ -431,7 +431,7 @@ class LionsunSystemV1ApplicationIT {
                 table.equals("historial_cambio")?"venta_id IS NULL":"tipo <> 'REGISTRAR_GUIA' OR recibo_json='{}'";
             try(var c=connection();var s=c.createStatement()) {s.execute("ALTER TABLE dbo."+table+" WITH NOCHECK ADD CONSTRAINT ck_f31_failure CHECK ("+check+")");}
             try {
-                var failure=customer("POST","/api/guias",body.replace("000123","000199"),"seller.test","f31-failure-"+table,true);
+                var failure=customer("POST","/api/guias",body.replace("000321","000199"),"seller.test","f31-failure-"+table,true);
                 assertEquals(500,failure.statusCode());
                 assertEquals("",failure.body());
                 assertEquals(ventas,scalar("SELECT COUNT(*) FROM dbo.venta"));
@@ -440,20 +440,66 @@ class LionsunSystemV1ApplicationIT {
                 assertEquals(entries,scalar("SELECT COUNT(*) FROM dbo.historial_cambio"));
             } finally {try(var c=connection();var s=c.createStatement()) {s.execute("ALTER TABLE dbo."+table+" DROP CONSTRAINT ck_f31_failure");}}
         }
-        String race=body.replace("000123","000180");
+        String race=body.replace("000321","000180");
         var first=customerRequest("POST","/api/guias",race,"seller.test","f31-race-a",true);
         var second=customerRequest("POST","/api/guias",race,"admin.test","f31-race-b",true);
         var responses=competing(first,second,"SELECT id FROM dbo.cliente WITH (XLOCK,HOLDLOCK) WHERE id="+cliente);
         var statuses=new ArrayList<>(responses.stream().map(HttpResponse::statusCode).toList());
         Collections.sort(statuses); assertEquals(List.of(201,409),statuses);
         assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.venta WHERE numero_guia='000180'"));
-        assertEquals(201,customer("POST","/api/guias",body.replace("000123","000199"),"seller.test","f31-failure-operacion",true).statusCode());
+        assertEquals(201,customer("POST","/api/guias",body.replace("000321","000199"),"seller.test","f31-failure-operacion",true).statusCode());
         var before=json.readTree(get("/api/clientes/"+cliente,"seller.test",password).body());
         String state="{\"version\":"+before.get("version").asLong()+",\"activo\":false,\"motivo\":\"Prueba inactivo\"}";
         assertEquals(200,customer("PATCH","/api/clientes/"+cliente+"/estado",state,"admin.test","f31-disable",true).statusCode());
-        assertEquals(409,customer("POST","/api/guias",body.replace("000123","000200"),"seller.test","f31-disabled",true).statusCode());
+        assertEquals(409,customer("POST","/api/guias",body.replace("000321","000200"),"seller.test","f31-disabled",true).statusCode());
         assertFalse(context.containsBean("ajusteServiceImpl"));
         assertTrue(context.getBeansOfType(com.lionsun.cobranzas.repository.PagoRepository.class).isEmpty());
+    }
+
+    @Test @Order(21) void consultasIndividualesGuias() throws Exception {
+        var created=customer("POST","/api/clientes","{\"nombre\":\"Cliente consulta\"}","seller.test","consulta-cliente",true);
+        assertEquals(201,created.statusCode());
+        int cliente=json.readTree(created.body()).get("cliente").get("id").asInt();
+        String body="{\"clienteId\":"+cliente+",\"numeroGuia\":\"000123\",\"fechaEntrega\":\"2026-01-01\",\"cantidadDocenas\":2,\"importeTotal\":123.45}";
+        // Administrador responsable, lectura posterior por vendedor distinto.
+        var alta=customer("POST","/api/guias",body,"admin.test","consulta-guia",true);
+        assertEquals(201,alta.statusCode());
+        int id=json.readTree(alta.body()).get("guia").get("id").asInt();
+        String path="/api/guias/"+id;
+        var byId=get(path,"seller.test",password);
+        assertEquals(200,byId.statusCode());
+        assertEquals(byId.body(),get("/api/guias?numero=000123","seller.test",password).body());
+        assertEquals(byId.body(),get(path,"admin.test",password).body());
+        assertEquals("000123",json.readTree(byId.body()).get("numeroGuia").asText());
+        assertEquals(0,new java.math.BigDecimal("123.45").compareTo(json.readTree(byId.body()).get("importeInicial").decimalValue()));
+        assertEquals(401,get(path,null,null).statusCode());
+        assertEquals(401,get("/api/guias?numero=000123",null,null).statusCode());
+        assertEquals(401,get(path,"inactive.test",password).statusCode());
+        assertEquals(400,get("/api/guias?numero=123","seller.test",password).statusCode());
+        assertEquals(404,get("/api/guias/2147483647","seller.test",password).statusCode());
+        assertEquals(404,get("/api/guias?numero=999999","seller.test",password).statusCode());
+        // Corromper solo la base efímera para comprobar que el recibo no es fuente de lectura.
+        try(var c=connection();var s=c.createStatement()) {
+            s.execute("DELETE FROM dbo.ajuste WHERE venta_id="+id);
+        }
+        var missing=get(path,"seller.test",password);
+        assertEquals(500,missing.statusCode());
+        assertFalse(missing.body().contains("SELECT"));
+        assertFalse(missing.body().contains("Exception"));
+        try(var c=connection();var s=c.createStatement()) {
+            s.execute("DROP INDEX uq_ajuste_inicial ON dbo.ajuste");
+            try {
+                s.execute("INSERT INTO dbo.ajuste(venta_id,cliente_id,operacion_id,tipo,monto,fecha_efectiva,secuencia) SELECT id,cliente_id,operacion_alta_id,'INICIAL',222.22,fecha_entrega,1 FROM dbo.venta WHERE id="+id);
+                var current=get(path,"seller.test",password);
+                assertEquals(200,current.statusCode());
+                assertEquals(0,new java.math.BigDecimal("222.22").compareTo(json.readTree(current.body()).get("saldoInicial").decimalValue()));
+                s.execute("INSERT INTO dbo.ajuste(venta_id,cliente_id,operacion_id,tipo,monto,fecha_efectiva,secuencia) SELECT id,cliente_id,operacion_alta_id,'INICIAL',222.22,fecha_entrega,2 FROM dbo.venta WHERE id="+id);
+                assertEquals(500,get("/api/guias?numero=000123","seller.test",password).statusCode());
+            } finally {
+                s.execute("DELETE FROM dbo.ajuste WHERE venta_id="+id+" AND secuencia=2");
+                s.execute("CREATE UNIQUE INDEX uq_ajuste_inicial ON dbo.ajuste(venta_id) WHERE tipo='INICIAL'");
+            }
+        }
     }
 
     private int customerId;

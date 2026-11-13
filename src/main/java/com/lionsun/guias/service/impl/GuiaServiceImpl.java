@@ -39,6 +39,29 @@ public class GuiaServiceImpl implements GuiaService {
   this.historial=historial; this.ejecutor=ejecutor; this.mapper=mapper; this.clock=clock;
  }
 
+ @Override
+ @org.springframework.transaction.annotation.Transactional(readOnly=true)
+ public GuiaResponse obtener(Integer id) {
+  var venta=ventas.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+  return respuestaConsulta(venta);
+ }
+
+ @Override
+ @org.springframework.transaction.annotation.Transactional(readOnly=true)
+ public GuiaResponse buscarPorNumero(String numero) {
+  if(numero==null || !numero.matches("[0-9]{6}"))
+   throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+  var venta=ventas.findByNumeroGuia(numero).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+  return respuestaConsulta(venta);
+ }
+
+ private GuiaResponse respuestaConsulta(Venta venta) {
+  var importes=ajustes.importesPorVentaYTipo(venta.getId(),TipoAjuste.INICIAL);
+  if(importes.size()!=1 || importes.get(0)==null || importes.get(0).signum()<=0)
+   throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
+  return mapper.toResponse(venta,importes.get(0));
+ }
+
  @Override public String registrar(String key,RegistrarGuiaRequest r) {
   if(r==null || r.clienteId()==null || r.clienteId()<=0 || r.numeroGuia()==null
      || !r.numeroGuia().matches("[0-9]{6}") || r.cantidadDocenas()==null || r.cantidadDocenas()<=0

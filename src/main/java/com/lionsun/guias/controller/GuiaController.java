@@ -13,4 +13,12 @@ public class GuiaController {
     @Valid @RequestBody RegistrarGuiaRequest request) {
   return ResponseEntity.status(201).contentType(MediaType.APPLICATION_JSON).body(service.registrar(key,request));
  }
+ @GetMapping("/{id}")
+ public com.lionsun.guias.dto.GuiaResponse obtener(@PathVariable Integer id) {
+  return service.obtener(id);
+ }
+ @GetMapping
+ public com.lionsun.guias.dto.GuiaResponse buscarPorNumero(@RequestParam String numero) {
+  return service.buscarPorNumero(numero);
+ }
 }
