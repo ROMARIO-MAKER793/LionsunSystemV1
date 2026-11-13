@@ -456,3 +456,16 @@ Crear SQL y modelo juntos con tests. Historial, anulación e importación incorp
 Pendientes operativos: JDK21 disponible; destino SQL Server aislado y versión/edición; consumidor/auth/HTTPS; primer administrador; talonarios antes de operación real; ejemplos temporales; fuente/corte al preparar importación. No se necesita exportar ni conciliar el esquema de desarrollo descartado.
 
 Pendientes técnicos a comprobar en integración: Instant/datetime2, tipos JPA activos en Boot4, índices filtrados/collation, rango decimal y Flyway/driver/servidor concretos. Ninguno autoriza cambiar framework, migrar a MySQL o construir todo el esquema antes del primer slice.
+
+
+## Actualización autorizada F3.1 — 13/11/2026
+
+F3.1 usa V3__guias_movimientos_deuda.sql para venta/ajuste y ampliaciones de
+operacion e historial_cambio; V1/V2 no cambian. Solo NUEVA e INICIAL están habilitados.
+venta.cantidad_docenas es int nullable, positiva si se informa y obligatoria para
+NUEVA: prepara históricas desconocidas sin habilitar importación.
+Número global varchar(6) único, incluyendo futuras anuladas. El importe inicial
+está en ajuste decimal(19,2), sin total/saldo/estado_pago/total_pagado en venta.
+No se calcula ni persiste precio promedio. No se crean tablas de cobranzas.
+
+Esta actualización prevalece dentro de F3.1; el resto del documento conserva el diseño histórico/futuro sin autorizar su implementación.

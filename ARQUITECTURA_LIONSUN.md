@@ -464,3 +464,19 @@ Evolución en C3: la clase de integración relevante completa aprobó 14/14 caso
 ## 12. Observación de seguridad pendiente — validaciones del campo password
 
 Revisar posible exposición del valor rechazado del campo password durante validaciones. Se detectó un valor ficticio en un log de integración. No hay evidencia de exposición de contraseñas reales. Identificar la ruta de registro y corregirla mediante un cambio autorizado y pruebas específicas.
+
+
+## Actualización autorizada F3.1 — 13/11/2026
+
+C8 cerrado. F3.1 habilita solo POST /api/guias con GuiaController,
+GuiaService/GuiaServiceImpl y GuiaMapper. Venta/Ajuste y sus repositories se
+registran explícitamente: seis entidades y seis repositories activos.
+EjecutorOperacion conserva la frontera transaccional y de idempotencia.
+Las seis piezas antiguas de ajustes se retiran con autorización expresa:
+AjusteService, AjusteServiceImpl, AjusteMapper y sus tres DTO.
+No se crea API genérica de ajustes ni se amplía el component scan.
+Cobranzas sigue inactiva. EstadoVenta/EstadoPago quedan sin uso activo, sin
+eliminar otras clases. BaseEntity permanece para sus consumidores de cobranzas.
+Docenas positivas obligatorias en NUEVA, sin cálculo de precio promedio.
+
+Esta actualización prevalece dentro de F3.1; el resto del documento conserva el diseño histórico/futuro sin autorizar su implementación.

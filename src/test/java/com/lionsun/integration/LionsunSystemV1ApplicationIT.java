@@ -122,7 +122,7 @@ class LionsunSystemV1ApplicationIT {
         return client.send(builder.POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
     @Test @Order(1) void flywayMigratesV1AndV2AndHibernateValidatesOnlyActiveSlice() throws Exception {
-        assertEquals(Set.of("usuarioRepository", "clienteRepository", "operacionRepository", "historialCambioRepository"),
+        assertEquals(Set.of("usuarioRepository", "clienteRepository", "operacionRepository", "historialCambioRepository", "ventaRepository", "ajusteRepository"),
                 context.getBeansOfType(org.springframework.data.repository.Repository.class).keySet());
         assertEquals(1, context.getBeansOfType(com.lionsun.clientes.service.ClienteService.class).size());
         assertEquals(1, context.getBeansOfType(com.lionsun.identidad.service.UsuarioService.class).size());
@@ -139,16 +139,16 @@ class LionsunSystemV1ApplicationIT {
         assertEquals(1, context.getBeansOfType(com.lionsun.configuracion.ConfiguracionReloj.class).size());
         assertEquals(1, context.getBeansOfType(org.springframework.security.web.SecurityFilterChain.class).size());
         assertEquals("validate", context.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto"));
-        assertEquals(Set.of(Usuario.class, com.lionsun.clientes.entity.Cliente.class, com.lionsun.operaciones.entity.Operacion.class, com.lionsun.auditoria.entity.HistorialCambio.class), context.getBean(EntityManagerFactory.class).getMetamodel()
+        assertEquals(Set.of(Usuario.class, com.lionsun.clientes.entity.Cliente.class, com.lionsun.operaciones.entity.Operacion.class, com.lionsun.auditoria.entity.HistorialCambio.class, com.lionsun.guias.entity.Venta.class, com.lionsun.guias.entity.Ajuste.class), context.getBean(EntityManagerFactory.class).getMetamodel()
                 .getEntities().stream().map(entity -> entity.getJavaType()).collect(java.util.stream.Collectors.toSet()));
         try (var connection = connection(); var statement = connection.createStatement();
                 var result = statement.executeQuery("SELECT version, success FROM dbo.flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank")) {
-            assertTrue(result.next()); assertEquals("1", result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("2", result.getString(1)); assertTrue(result.getBoolean(2)); assertFalse(result.next());
+            assertTrue(result.next()); assertEquals("1", result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("2", result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("3",result.getString(1)); assertTrue(result.getBoolean(2)); assertFalse(result.next());
         }
         assertTrue(users().findAll().isEmpty());
         try(var c=connection();var statement=c.createStatement();var result=statement.executeQuery("SELECT name FROM sys.tables")) {
             var tables=new HashSet<String>(); while(result.next()) tables.add(result.getString(1));
-            assertEquals(Set.of("usuario","cliente","operacion","historial_cambio","flyway_schema_history"),tables);
+            assertEquals(Set.of("usuario","cliente","operacion","historial_cambio","venta","ajuste","flyway_schema_history"),tables);
         }
     }
     @Test @Order(2) void bootstrapCreatesOneAdministratorAndStoresOnlyBcrypt() {
@@ -195,15 +195,16 @@ class LionsunSystemV1ApplicationIT {
         assertEquals(400, post("{\"nombre\":\"\",\"username\":\"x\",\"password\":\"short\"}", "admin.test", true).statusCode());
     }
     @Test @Order(6) void legacyFinancialEndpointsAndServicesAreAbsent() throws Exception {
+        assertFalse(context.containsBean("ajusteServiceImpl"));
         var mappings = context.getBean("requestMappingHandlerMapping", RequestMappingHandlerMapping.class);
         assertTrue(mappings.getHandlerMethods().values().stream().allMatch(handler ->
                 handler.getBeanType().equals(com.lionsun.identidad.controller.UsuarioController.class)
                 || handler.getBeanType().equals(com.lionsun.clientes.controller.ClienteController.class)
+                || handler.getBeanType().equals(com.lionsun.guias.controller.GuiaController.class)
                 || handler.getBeanType().getName().startsWith("org.springframework.boot.")));
-        for (Class<?> type : List.of(com.lionsun.guias.repository.VentaRepository.class,
-                com.lionsun.guias.repository.AjusteRepository.class, com.lionsun.cobranzas.repository.PagoRepository.class,
+        for (Class<?> type : List.of(com.lionsun.cobranzas.repository.PagoRepository.class,
                 com.lionsun.cobranzas.repository.AplicacionPagoRepository.class,
-                com.lionsun.guias.service.AjusteService.class, com.lionsun.cobranzas.service.PagoService.class,
+                com.lionsun.cobranzas.service.PagoService.class,
                 com.lionsun.cobranzas.service.AplicacionPagoService.class))
             assertTrue(context.getBeansOfType(type).isEmpty(), () -> "Componente financiero activo: " + type.getName());
         for (String path : List.of("/api/ventas", "/api/pagos", "/api/ajustes", "/api/aplicaciones-pago",
@@ -379,6 +380,80 @@ class LionsunSystemV1ApplicationIT {
         Files.writeString(Path.of("target/f2-auth-report.txt"), "database=owned disposable SQL Server\n"
                 + "server=" + serverDetails + "\n" + "flyway=V1,V2; hibernate=validate; secondBoot=OK\nconnectionsViaGuard="
                 + ContainerOnlyDriver.CONNECTIONS.get() + "\nlegacyEndpoints=INACTIVE\n");
+    }
+
+    @Test @Order(7) void registroGuiasAtomicoIdempotenteYAutorizado() throws Exception {
+        var created=customer("POST","/api/clientes","{\"nombre\":\"Cliente guias\"}","seller.test","f31-client",true);
+        assertEquals(201,created.statusCode());
+        int cliente=json.readTree(created.body()).get("cliente").get("id").asInt();
+        String body="{\"clienteId\":"+cliente+",\"numeroGuia\":\"000123\",\"fechaEntrega\":\"2026-01-01\",\"cantidadDocenas\":12,\"importeTotal\":120.50,\"observaciones\":\"Entrega fisica\"}";
+        var ok=customer("POST","/api/guias",body,"seller.test","f31-one",true);
+        assertEquals(201,ok.statusCode());
+        var guia=json.readTree(ok.body()).get("guia");
+        assertEquals("000123",guia.get("numeroGuia").asText());
+        assertEquals(12,guia.get("cantidadDocenas").asInt());
+        assertEquals("Entrega fisica",guia.get("observaciones").asText());
+        assertEquals("NUEVA",guia.get("origen").asText());
+        assertFalse(ok.body().contains("precioPromedio"));
+        assertEquals(0,new java.math.BigDecimal("120.50").compareTo(guia.get("saldoInicial").decimalValue()));
+        assertEquals(201,customer("POST","/api/guias",body,"seller.test","f31-one",true).statusCode());
+        assertEquals(ok.body(),customer("POST","/api/guias",body,"seller.test","f31-one",true).body());
+        assertEquals(409,customer("POST","/api/guias",body.replace("120.50","121.50"),"seller.test","f31-one",true).statusCode());
+        assertEquals(409,customer("POST","/api/guias",body,"seller.test","f31-duplicate",true).statusCode());
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.ajuste"));
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.venta"));
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.historial_cambio WHERE venta_id IS NOT NULL"));
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.historial_cambio WHERE venta_id IS NOT NULL AND JSON_VALUE(despues_json,'$.observaciones')='Entrega fisica' AND JSON_VALUE(despues_json,'$.cantidadDocenas')='12'"));
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.ajuste a JOIN dbo.venta v ON v.id=a.venta_id WHERE a.tipo='INICIAL' AND a.monto=120.50 AND a.cliente_id=v.cliente_id AND a.operacion_id=v.operacion_alta_id"));
+        for(String cantidad:List.of("0","-1","null","1.5","1.0","\"2\"","2147483648"))
+            assertEquals(400,customer("POST","/api/guias",body.replace("\"cantidadDocenas\":12","\"cantidadDocenas\":"+cantidad),"seller.test","f31-invalid",true).statusCode());
+        assertEquals(400,customer("POST","/api/guias",body.replace("\"cantidadDocenas\":12,",""),"seller.test","f31-invalid",true).statusCode());
+        for(String numero:List.of("123","１２３４５６","000123 ","1234567"))
+            assertEquals(400,customer("POST","/api/guias",body.replace("000123",numero),"seller.test","f31-invalid",true).statusCode());
+        for(String importe:List.of("0","-1","1.001","100000000000000000.00"))
+            assertEquals(400,customer("POST","/api/guias",body.replace("120.50",importe),"seller.test","f31-invalid",true).statusCode());
+        assertEquals(400,customer("POST","/api/guias",body.replace("2026-01-01","2999-01-01"),"seller.test","f31-invalid",true).statusCode());
+        assertEquals(403,customer("POST","/api/guias",body,"seller.test","f31-csrf",false).statusCode());
+        int seller=users().findByUsername("seller.test").orElseThrow().getId();
+        String selected=body.substring(0,body.length()-1)+",\"vendedorId\":"+seller+"}";
+        assertEquals(403,customer("POST","/api/guias",selected,"seller.test","f31-other",true).statusCode());
+        assertEquals(201,customer("POST","/api/guias",selected.replace("000123","000124"),"admin.test","f31-admin",true).statusCode());
+        assertEquals(201,customer("POST","/api/guias",body.replace("000123","000125"),"admin.test","f31-self",true).statusCode());
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.venta v JOIN dbo.operacion o ON o.id=v.operacion_alta_id JOIN dbo.usuario u ON u.id=o.actor_id WHERE v.numero_guia='000124' AND v.vendedor_id="+seller+" AND u.username='admin.test'"));
+        int inactive=users().findByUsername("inactive.test").orElseThrow().getId();
+        assertEquals(403,customer("POST","/api/guias",selected.replace("\"vendedorId\":"+seller,"\"vendedorId\":"+inactive),"admin.test","f31-inactive-seller",true).statusCode());
+        assertEquals(403,get("/api/guias","seller.test",password).statusCode());
+
+        for(String table:List.of("venta","ajuste","historial_cambio","operacion")) {
+            int ventas=scalar("SELECT COUNT(*) FROM dbo.venta"), ajustes=scalar("SELECT COUNT(*) FROM dbo.ajuste");
+            int operations=scalar("SELECT COUNT(*) FROM dbo.operacion"), entries=scalar("SELECT COUNT(*) FROM dbo.historial_cambio");
+            String check=table.equals("venta")?"numero_guia <> '000199'":table.equals("ajuste")?"monto <> 120.50":
+                table.equals("historial_cambio")?"venta_id IS NULL":"tipo <> 'REGISTRAR_GUIA' OR recibo_json='{}'";
+            try(var c=connection();var s=c.createStatement()) {s.execute("ALTER TABLE dbo."+table+" WITH NOCHECK ADD CONSTRAINT ck_f31_failure CHECK ("+check+")");}
+            try {
+                var failure=customer("POST","/api/guias",body.replace("000123","000199"),"seller.test","f31-failure-"+table,true);
+                assertEquals(500,failure.statusCode());
+                assertEquals("",failure.body());
+                assertEquals(ventas,scalar("SELECT COUNT(*) FROM dbo.venta"));
+                assertEquals(ajustes,scalar("SELECT COUNT(*) FROM dbo.ajuste"));
+                assertEquals(operations,scalar("SELECT COUNT(*) FROM dbo.operacion"));
+                assertEquals(entries,scalar("SELECT COUNT(*) FROM dbo.historial_cambio"));
+            } finally {try(var c=connection();var s=c.createStatement()) {s.execute("ALTER TABLE dbo."+table+" DROP CONSTRAINT ck_f31_failure");}}
+        }
+        String race=body.replace("000123","000180");
+        var first=customerRequest("POST","/api/guias",race,"seller.test","f31-race-a",true);
+        var second=customerRequest("POST","/api/guias",race,"admin.test","f31-race-b",true);
+        var responses=competing(first,second,"SELECT id FROM dbo.cliente WITH (XLOCK,HOLDLOCK) WHERE id="+cliente);
+        var statuses=new ArrayList<>(responses.stream().map(HttpResponse::statusCode).toList());
+        Collections.sort(statuses); assertEquals(List.of(201,409),statuses);
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.venta WHERE numero_guia='000180'"));
+        assertEquals(201,customer("POST","/api/guias",body.replace("000123","000199"),"seller.test","f31-failure-operacion",true).statusCode());
+        var before=json.readTree(get("/api/clientes/"+cliente,"seller.test",password).body());
+        String state="{\"version\":"+before.get("version").asLong()+",\"activo\":false,\"motivo\":\"Prueba inactivo\"}";
+        assertEquals(200,customer("PATCH","/api/clientes/"+cliente+"/estado",state,"admin.test","f31-disable",true).statusCode());
+        assertEquals(409,customer("POST","/api/guias",body.replace("000123","000200"),"seller.test","f31-disabled",true).statusCode());
+        assertFalse(context.containsBean("ajusteServiceImpl"));
+        assertTrue(context.getBeansOfType(com.lionsun.cobranzas.repository.PagoRepository.class).isEmpty());
     }
 
     private int customerId;

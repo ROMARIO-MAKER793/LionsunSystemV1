@@ -198,3 +198,18 @@ No quedan preguntas funcionales generales que impidan iniciar preparación docum
 - Fuente conciliada, responsables y fecha de corte antes de importación final, no antes de comenzar fase 0.
 
 El plan técnico detalla restricciones, migraciones y pruebas por fase. La aprobación de estos documentos no autoriza por sí misma conexión a datos reales ni ejecución de migraciones.
+
+
+## Actualización autorizada F3.1 — 13/11/2026
+
+Actualización aprobada F3.1: un único talonario global de seis dígitos ASCII.
+Toda guía NUEVA requiere cliente activo, cantidadDocenas entera positiva e importe
+positivo en PEN. Docenas e importe son independientes: no se calcula ni almacena
+precio promedio por docena. Detalles por modelo/precio quedan para V2.
+VENDEDOR registra sus propias guías; ADMINISTRADOR puede seleccionar un vendedor
+activo o registrarse a sí mismo. El actor se deriva siempre de autenticación.
+Históricas podrán tener docenas desconocidas al habilitar su importación.
+Correcciones de docenas requerirán motivo/auditoría, sin alterar automáticamente
+el importe y con control administrativo si hubo pagos; no se implementan ahora.
+
+Esta actualización prevalece dentro de F3.1; el resto del documento conserva el diseño histórico/futuro sin autorizar su implementación.

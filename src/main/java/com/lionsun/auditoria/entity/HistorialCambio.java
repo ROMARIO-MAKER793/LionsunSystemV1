@@ -27,6 +27,9 @@ public class HistorialCambio {
     @Column(name = "cliente_id", updatable = false)
     private Integer clienteId;
 
+    @Column(name = "venta_id", updatable = false)
+    private Integer ventaId;
+
     @Nationalized
     @Column(name = "antes_json", columnDefinition = "nvarchar(max)", updatable = false)
     private String antes;

@@ -308,3 +308,19 @@ Concurrencia exige transacciones independientes y barreras para solapamiento rea
 | Redundancia de totales o soft-delete financiero | Esquema nuevo derivado de movimientos y constraints más protocolo |
 
 **Siguiente ejecución propuesta: aprobar únicamente F0 (Java21 + Maven + barrera de pruebas + compilación y unitarias sin BD).** Es pequeña, reversible y no necesita SQL Server. F1 será una aprobación posterior para el primer slice integrado. Ninguna fase de implementación se ejecutó en esta entrega.
+
+
+## Actualización autorizada F3.1 — 13/11/2026
+
+F3.1 se limita al alta de guía entregada y movimiento INICIAL atómicos con
+auditoría y recibo. La migración real siguiente es V3, pues operación/historial ya
+se incorporaron en V2; los números del plan original eran orientativos.
+POST /api/guias recibe cliente, número global, entrega, docenas enteras positivas,
+importe y observaciones; vendedorId está reservado al administrador.
+No incluye precio promedio, correcciones, pagos, aplicaciones, reportes o importación.
+Las decisiones anteriores de numeración provisional quedan sustituidas por un
+único talonario global confirmado. Futuras correcciones de docenas serán
+independientes del importe, auditadas y administrativas si hubo pagos.
+Validar con unitarias dirigidas y SQL Server efímero; no repetir C8 sin riesgo concreto.
+
+Esta actualización prevalece dentro de F3.1; el resto del documento conserva el diseño histórico/futuro sin autorizar su implementación.

@@ -18,7 +18,8 @@ import org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes;
 /** Selección explícita del modelo habilitado; las finanzas antiguas siguen inactivas. */
 @Configuration(proxyBeanMethods = false)
 @EnableJpaRepositories(basePackageClasses = {UsuarioRepository.class, ClienteRepository.class,
-        OperacionRepository.class, HistorialCambioRepository.class},
+        OperacionRepository.class, HistorialCambioRepository.class,
+        com.lionsun.guias.repository.VentaRepository.class, com.lionsun.guias.repository.AjusteRepository.class},
         excludeFilters = @ComponentScan.Filter(type = FilterType.REGEX, pattern = {
                 "com\\.lionsun\\.identidad\\.repository\\.(?!UsuarioRepository$).*",
                 "com\\.lionsun\\.clientes\\.repository\\.(?!ClienteRepository$).*",
@@ -29,6 +30,7 @@ public class ConfiguracionPersistencia {
     @Bean
     PersistenceManagedTypes persistenceManagedTypes() {
         return PersistenceManagedTypes.of(Usuario.class.getName(), Cliente.class.getName(),
-                Operacion.class.getName(), HistorialCambio.class.getName());
+                Operacion.class.getName(), HistorialCambio.class.getName(),
+                com.lionsun.guias.entity.Venta.class.getName(), com.lionsun.guias.entity.Ajuste.class.getName());
     }
 }
