@@ -4,21 +4,26 @@ import com.lionsun.guias.service.GuiaService;
 import jakarta.validation.Valid;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
-@RestController @RequestMapping("/api/guias")
+@RestController
 public class GuiaController {
  private final GuiaService service;
  public GuiaController(GuiaService service) {this.service=service;}
- @PostMapping
+ @PostMapping("/api/guias")
  public ResponseEntity<String> registrar(@RequestHeader("Idempotency-Key") String key,
     @Valid @RequestBody RegistrarGuiaRequest request) {
   return ResponseEntity.status(201).contentType(MediaType.APPLICATION_JSON).body(service.registrar(key,request));
  }
- @GetMapping("/{id}")
+ @GetMapping("/api/guias/{id}")
  public com.lionsun.guias.dto.GuiaResponse obtener(@PathVariable Integer id) {
   return service.obtener(id);
  }
- @GetMapping
+ @GetMapping("/api/guias")
  public com.lionsun.guias.dto.GuiaResponse buscarPorNumero(@RequestParam String numero) {
   return service.buscarPorNumero(numero);
+ }
+ @GetMapping("/api/clientes/{clienteId}/guias")
+ public com.lionsun.guias.dto.PaginaGuiasResponse listarPorCliente(@PathVariable Integer clienteId,
+   @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
+  return service.listarPorCliente(clienteId,page,size);
  }
 }

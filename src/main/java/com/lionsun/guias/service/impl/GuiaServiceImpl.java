@@ -55,6 +55,33 @@ public class GuiaServiceImpl implements GuiaService {
   return respuestaConsulta(venta);
  }
 
+ @Override
+ @org.springframework.transaction.annotation.Transactional(readOnly=true)
+ public PaginaGuiasResponse listarPorCliente(Integer clienteId,int page,int size) {
+  if(page<0 || size<1 || size>100)
+   throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+  if(!clientes.existsById(clienteId))
+   throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+  var orden=org.springframework.data.domain.Sort.by(
+    org.springframework.data.domain.Sort.Order.desc("fechaEntrega"),
+    org.springframework.data.domain.Sort.Order.desc("id"));
+  var pagina=ventas.findByClienteId(clienteId,org.springframework.data.domain.PageRequest.of(page,size,orden));
+  if(pagina.isEmpty()) return new PaginaGuiasResponse(java.util.List.of(),page,size,false);
+  var ids=pagina.getContent().stream().map(Venta::getId).toList();
+  var importes=new java.util.HashMap<Integer,java.math.BigDecimal>();
+  for(var inicial:ajustes.importesPorVentasYTipo(ids,TipoAjuste.INICIAL)) {
+   var monto=inicial.getMonto();
+   if(monto==null || monto.signum()<=0 || importes.putIfAbsent(inicial.getVentaId(),monto)!=null)
+    throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
+  }
+  var contenido=pagina.getContent().stream().map(venta->{
+   var monto=importes.get(venta.getId());
+   if(monto==null) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
+   return mapper.toResponse(venta,monto);
+  }).toList();
+  return new PaginaGuiasResponse(contenido,page,size,pagina.hasNext());
+ }
+
  private GuiaResponse respuestaConsulta(Venta venta) {
   var importes=ajustes.importesPorVentaYTipo(venta.getId(),TipoAjuste.INICIAL);
   if(importes.size()!=1 || importes.get(0)==null || importes.get(0).signum()<=0)

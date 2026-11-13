@@ -502,6 +502,53 @@ class LionsunSystemV1ApplicationIT {
         }
     }
 
+    @Test @Order(22) void listadoGuiasPorCliente() throws Exception {
+        var created=customer("POST","/api/clientes","{\"nombre\":\"Cliente listado\"}","seller.test","list-client",true);
+        assertEquals(201,created.statusCode());
+        int cliente=json.readTree(created.body()).get("cliente").get("id").asInt();
+        String path="/api/clientes/"+cliente+"/guias";
+        assertTrue(json.readTree(get(path,"seller.test",password).body()).get("content").isEmpty());
+        var ids=new ArrayList<Integer>();
+        for(int i=0;i<3;i++) {
+            String body="{\"clienteId\":"+cliente+",\"numeroGuia\":\"70000"+i+"\",\"fechaEntrega\":\"2026-01-0"+(i==0?1:2)+"\",\"cantidadDocenas\":2,\"importeTotal\":123.45}";
+            var response=customer("POST","/api/guias",body,"admin.test","list-guide-"+i,true);
+            assertEquals(201,response.statusCode());ids.add(json.readTree(response.body()).get("guia").get("id").asInt());
+        }
+        var first=get(path+"?page=0&size=2","seller.test",password);
+        assertEquals(200,first.statusCode());
+        var page=json.readTree(first.body());
+        assertEquals(2,page.get("content").size());assertTrue(page.get("hasNext").asBoolean());
+        assertEquals(ids.get(2).intValue(),page.get("content").get(0).get("id").asInt());
+        assertEquals(ids.get(1).intValue(),page.get("content").get(1).get("id").asInt());
+        assertEquals(0,new java.math.BigDecimal("123.45").compareTo(page.get("content").get(0).get("importeInicial").decimalValue()));
+        var last=json.readTree(get(path+"?page=1&size=2","admin.test",password).body());
+        assertEquals(ids.get(0).intValue(),last.get("content").get(0).get("id").asInt());assertFalse(last.get("hasNext").asBoolean());
+        assertTrue(json.readTree(get(path+"?page=2&size=2","seller.test",password).body()).get("content").isEmpty());
+        assertEquals(20,json.readTree(get(path,"seller.test",password).body()).get("size").asInt());
+        assertEquals(401,get(path,null,null).statusCode());
+        assertEquals(401,get(path,"inactive.test",password).statusCode());
+        assertEquals(404,get("/api/clientes/2147483647/guias","seller.test",password).statusCode());
+        for(String query:List.of("?page=-1","?size=0","?size=101","?page=x"))
+            assertEquals(400,get(path+query,"seller.test",password).statusCode());
+        assertEquals(200,customer("PATCH","/api/clientes/"+cliente+"/estado","{\"version\":0,\"activo\":false,\"motivo\":\"Prueba listado\"}","admin.test","list-disable",true).statusCode());
+        assertEquals(first.body(),get(path+"?page=0&size=2","seller.test",password).body());
+        assertEquals(200,get("/api/guias/"+ids.get(0),"seller.test",password).statusCode());
+        assertEquals(200,get("/api/guias?numero=700000","seller.test",password).statusCode());
+        try(var c=connection();var s=c.createStatement()) {
+            s.execute("DELETE FROM dbo.ajuste WHERE venta_id="+ids.get(0));
+            assertEquals(500,get(path,"seller.test",password).statusCode());
+            s.execute("INSERT INTO dbo.ajuste(venta_id,cliente_id,operacion_id,tipo,monto,fecha_efectiva,secuencia) SELECT id,cliente_id,operacion_alta_id,'INICIAL',123.45,fecha_entrega,1 FROM dbo.venta WHERE id="+ids.get(0));
+            s.execute("DROP INDEX uq_ajuste_inicial ON dbo.ajuste");
+            try {
+                s.execute("INSERT INTO dbo.ajuste(venta_id,cliente_id,operacion_id,tipo,monto,fecha_efectiva,secuencia) SELECT id,cliente_id,operacion_alta_id,'INICIAL',123.45,fecha_entrega,2 FROM dbo.venta WHERE id="+ids.get(0));
+                assertEquals(500,get(path,"seller.test",password).statusCode());
+            } finally {
+                s.execute("DELETE FROM dbo.ajuste WHERE venta_id="+ids.get(0)+" AND secuencia=2");
+                s.execute("CREATE UNIQUE INDEX uq_ajuste_inicial ON dbo.ajuste(venta_id) WHERE tipo='INICIAL'");
+            }
+        }
+    }
+
     private int customerId;
     private String originalCustomerReceipt;
     private HttpRequest customerRequest(String method,String path,String body,String username,String key,boolean csrf) throws Exception {
