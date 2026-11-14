@@ -31,17 +31,17 @@ public class GuiaServiceImpl implements GuiaService {
  private final EjecutorOperacion ejecutor;
  private final GuiaMapper mapper;
  private final Clock clock;
- private final com.lionsun.guias.service.BarreraFaseSinPagos barrera;
+ private final com.lionsun.cobranzas.repository.AplicacionPagoRepository aplicaciones;
  private final JsonMapper json=JsonMapper.builder().build();
  @jakarta.persistence.PersistenceContext
  private jakarta.persistence.EntityManager entityManager;
 
  public GuiaServiceImpl(VentaRepository ventas,AjusteRepository ajustes,ClienteRepository clientes,
     UsuarioRepository usuarios,HistorialCambioRepository historial,EjecutorOperacion ejecutor,GuiaMapper mapper,Clock clock,
-    com.lionsun.guias.service.BarreraFaseSinPagos barrera) {
+    com.lionsun.cobranzas.repository.AplicacionPagoRepository aplicaciones) {
   this.ventas=ventas; this.ajustes=ajustes; this.clientes=clientes; this.usuarios=usuarios;
   this.historial=historial; this.ejecutor=ejecutor; this.mapper=mapper; this.clock=clock;
-  this.barrera=barrera;
+  this.aplicaciones=aplicaciones;
  }
 
  @Override
@@ -74,9 +74,10 @@ public class GuiaServiceImpl implements GuiaService {
   if(pagina.isEmpty()) return new PaginaGuiasResponse(java.util.List.of(),page,size,false);
   var ids=pagina.getContent().stream().map(Venta::getId).toList();
   var importes=importesPorGuias(ids);
+  var pendientes=pendientesPorGuias(ids,importes);
   var contenido=pagina.getContent().stream().map(venta->{
    var monto=importes.get(venta.getId());
-   return mapper.toResponse(venta,monto.inicial(),monto.vigente());
+   return mapper.toResponse(venta,monto.inicial(),monto.vigente(),pendientes.get(venta.getId()));
   }).toList();
   return new PaginaGuiasResponse(contenido,page,size,pagina.hasNext());
  }
@@ -112,9 +113,21 @@ public class GuiaServiceImpl implements GuiaService {
   return resultado;
  }
 
+ private java.util.Map<Integer,java.math.BigDecimal> pendientesPorGuias(java.util.List<Integer> ids,java.util.Map<Integer,Importes> importes) {
+  var pendientes=new java.util.HashMap<Integer,java.math.BigDecimal>();
+  importes.forEach((id,m)->pendientes.put(id,m.vigente()));
+  for(var total:aplicaciones.totalesPorVentas(ids)) {
+   var monto=total.getMonto();
+   if(!pendientes.containsKey(total.getVentaId()) || monto==null || monto.signum()<=0 || monto.stripTrailingZeros().scale()>2)
+    throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
+   pendientes.compute(total.getVentaId(),(id,saldo)->saldo.subtract(monto));
+  }
+  if(pendientes.values().stream().anyMatch(s->s.signum()<0)) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
+  return pendientes;
+ }
  private GuiaResponse respuestaConsulta(Venta venta) {
   var importes=importesPorGuias(java.util.List.of(venta.getId())).get(venta.getId());
-  return mapper.toResponse(venta,importes.inicial(),importes.vigente());
+  return mapper.toResponse(venta,importes.inicial(),importes.vigente(),pendientesPorGuias(java.util.List.of(venta.getId()),java.util.Map.of(venta.getId(),importes)).get(venta.getId()));
  }
 
  @Override public String corregirImporte(Integer id,String key,CorregirImporteGuiaRequest r) {
@@ -129,12 +142,13 @@ public class GuiaServiceImpl implements GuiaService {
     .filter(u->Boolean.TRUE.equals(u.getActivo())).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));
   return ejecutor.execute(actor.getId(),"CORREGIR_IMPORTE_GUIA",key,
     ComandoCanonico.hash("CORREGIR_IMPORTE_GUIA",id,r.version(),motivo,nuevo.toPlainString()),motivo,operacion->{
-    barrera.verificar();
+
     var venta=ventas.lockById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     if(actor.getRol()==RolUsuario.VENDEDOR && !actor.getId().equals(venta.getVendedor().getId()))
      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     if(!java.util.Objects.equals(r.version(),venta.getVersion()))
      throw new ResponseStatusException(HttpStatus.CONFLICT);
+    if(aplicaciones.existsByVentaId(id)) throw new ResponseStatusException(HttpStatus.CONFLICT);
     var antes=respuestaConsulta(venta);
     var diferencia=nuevo.subtract(antes.importeVigente());
     if(diferencia.signum()==0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
@@ -173,12 +187,13 @@ public class GuiaServiceImpl implements GuiaService {
     ComandoCanonico.hash("CORREGIR_GUIA_BASICA",id,r.getVersion(),motivo,
       r.tieneDocenas(),r.getCantidadDocenas(),r.tieneFecha(),
       r.getFechaEntrega()==null?null:r.getFechaEntrega().toString(),r.tieneObservaciones(),observaciones),motivo,operacion->{
-    barrera.verificar();
+
     var venta=ventas.lockById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     if(actor.getRol()==RolUsuario.VENDEDOR && !actor.getId().equals(venta.getVendedor().getId()))
      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     if(!java.util.Objects.equals(r.getVersion(),venta.getVersion()))
      throw new ResponseStatusException(HttpStatus.CONFLICT);
+    if(aplicaciones.existsByVentaId(id)) throw new ResponseStatusException(HttpStatus.CONFLICT);
     var antes=respuestaConsulta(venta);
     Integer docenas=r.tieneDocenas()?r.getCantidadDocenas():venta.getCantidadDocenas();
     LocalDate fecha=r.tieneFecha()?r.getFechaEntrega():venta.getFechaEntrega();

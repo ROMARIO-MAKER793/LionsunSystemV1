@@ -5,5 +5,5 @@ public enum MetodoPago {
 	EFECTIVO,
 	YAPE,
 	PLIN,
-	TRANSFERENCIA
+	TRANSFERENCIA_BCP
 }

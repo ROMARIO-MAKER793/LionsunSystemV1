@@ -16,7 +16,7 @@ class CorreccionImporteGuiaTest {
  final VentaRepository ventas=mock(VentaRepository.class);
  final AjusteRepository ajustes=mock(AjusteRepository.class);
  final GuiaMapper mapper=mock(GuiaMapper.class);
- final GuiaServiceImpl service=new GuiaServiceImpl(ventas,ajustes,null,null,null,null,mapper,null,null);
+ final GuiaServiceImpl service=new GuiaServiceImpl(ventas,ajustes,null,null,null,null,mapper,null,mock(com.lionsun.cobranzas.repository.AplicacionPagoRepository.class));
  private AjusteRepository.Movimiento movimiento(TipoAjuste tipo,String monto) {
   var row=mock(AjusteRepository.Movimiento.class);
   when(row.getVentaId()).thenReturn(1);when(row.getTipo()).thenReturn(tipo);
@@ -28,7 +28,7 @@ class CorreccionImporteGuiaTest {
   var rows=List.of(movimiento(TipoAjuste.INICIAL,"100.00"),movimiento(TipoAjuste.CORRECCION_CARGO,"30.00"),movimiento(TipoAjuste.CORRECCION_ABONO,"40.00"));
   when(ajustes.movimientosPorVentas(List.of(1))).thenReturn(rows);
   service.obtener(1);
-  verify(mapper).toResponse(venta,new BigDecimal("100.00"),new BigDecimal("90.00"));
+  verify(mapper).toResponse(venta,new BigDecimal("100.00"),new BigDecimal("90.00"),new BigDecimal("90.00"));
  }
  @Test void rechazaMovimientosCorruptosSinFabricarSaldo() {
   var venta=new Venta();venta.setId(1);when(ventas.findById(1)).thenReturn(Optional.of(venta));

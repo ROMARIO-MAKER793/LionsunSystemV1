@@ -19,7 +19,7 @@ import org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes;
 @Configuration(proxyBeanMethods = false)
 @EnableJpaRepositories(basePackageClasses = {UsuarioRepository.class, ClienteRepository.class,
         OperacionRepository.class, HistorialCambioRepository.class,
-        com.lionsun.guias.repository.VentaRepository.class, com.lionsun.guias.repository.AjusteRepository.class},
+        com.lionsun.guias.repository.VentaRepository.class, com.lionsun.guias.repository.AjusteRepository.class, com.lionsun.cobranzas.repository.CobranzaRepository.class},
         excludeFilters = @ComponentScan.Filter(type = FilterType.REGEX, pattern = {
                 "com\\.lionsun\\.identidad\\.repository\\.(?!UsuarioRepository$).*",
                 "com\\.lionsun\\.clientes\\.repository\\.(?!ClienteRepository$).*",
@@ -31,6 +31,6 @@ public class ConfiguracionPersistencia {
     PersistenceManagedTypes persistenceManagedTypes() {
         return PersistenceManagedTypes.of(Usuario.class.getName(), Cliente.class.getName(),
                 Operacion.class.getName(), HistorialCambio.class.getName(),
-                com.lionsun.guias.entity.Venta.class.getName(), com.lionsun.guias.entity.Ajuste.class.getName());
+                com.lionsun.guias.entity.Venta.class.getName(), com.lionsun.guias.entity.Ajuste.class.getName(), com.lionsun.cobranzas.entity.Cobranza.class.getName(), com.lionsun.cobranzas.entity.Pago.class.getName(), com.lionsun.cobranzas.entity.AplicacionPago.class.getName());
     }
 }
