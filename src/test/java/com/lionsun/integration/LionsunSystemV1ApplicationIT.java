@@ -1357,4 +1357,70 @@ class LionsunSystemV1ApplicationIT {
         var race=competing(one,two,"SELECT id FROM dbo.cliente WITH (XLOCK,HOLDLOCK) WHERE id="+cliente);
         assertEquals(List.of(201,409),race.stream().map(HttpResponse::statusCode).sorted().toList());
         assertTrue(getJsonGuia("/api/guias/"+a).get("saldoPendiente").asInt()>=0);assertTrue(getJsonGuia("/api/guias/"+b).get("saldoPendiente").asInt()>=0);
+    }    private String manual(int cliente,String monto,String aplicaciones) {
+        return "{\"clienteId\":"+cliente+",\"monto\":"+monto+",\"metodoPago\":\"PLIN\",\"fechaPago\":\"2026-01-02\",\"modoDistribucion\":\"MANUAL\",\"aplicaciones\":"+aplicaciones+"}";
+    }
+    private String destino(int guia,String monto) {return "{\"guiaId\":"+guia+",\"monto\":"+monto+"}";}
+    @Test @Order(34) void manualRespetaSeleccionEIdempotencia() throws Exception {
+        int cliente=crearClienteBusqueda("Manual seleccion",null,"manual-client");
+        int a=guiaCobro(cliente,"850001"),omitida=guiaCobro(cliente,"850002"),c=guiaCobro(cliente,"850003");
+        ejecutarSql("UPDATE dbo.cliente SET activo=0 WHERE id="+cliente);
+        String cuerpo=manual(cliente,"80","["+destino(c,"50")+","+destino(a,"30")+"]");
+        assertEquals(403,customer("POST","/api/cobranzas",cuerpo,"seller.test","manual-csrf",false).statusCode());
+        var response=customer("POST","/api/cobranzas",cuerpo,"seller.test","manual-ok",true);
+        assertEquals(201,response.statusCode(),response.body());var recibo=json.readTree(response.body());assertEquals(3,recibo.get("versionContrato").asInt());
+        var apps=recibo.get("aplicaciones");assertEquals(2,apps.size());assertEquals(a,apps.get(0).get("guiaId").asInt());assertEquals(30,apps.get(0).get("importeAplicado").asInt());
+        assertEquals(c,apps.get(1).get("guiaId").asInt());assertEquals(50,apps.get(1).get("importeAplicado").asInt());
+        int cob=recibo.get("cobranzaId").asInt(),pago=recibo.get("pagoId").asInt();
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.pago WHERE cobranza_id="+cob));assertEquals(80,scalar("SELECT SUM(monto_aplicado) FROM dbo.aplicacion_pago WHERE pago_id="+pago));
+        assertEquals(0,scalar("SELECT COUNT(*) FROM dbo.aplicacion_pago WHERE venta_id="+omitida));
+        assertEquals(0,getJsonGuia("/api/guias/"+omitida).get("version").asInt());
+        assertEquals(100,getJsonGuia("/api/guias/"+omitida).get("saldoPendiente").asInt());
+        assertEquals(70,getJsonGuia("/api/guias/"+a).get("saldoPendiente").asInt());
+        assertEquals(50,json.readTree(get("/api/guias?numero=850003","seller.test",password).body()).get("saldoPendiente").asInt());
+        var list=json.readTree(get("/api/clientes/"+cliente+"/guias","seller.test",password).body()).get("content");assertEquals(220,java.util.stream.IntStream.range(0,list.size()).map(n->list.get(n).get("saldoPendiente").asInt()).sum());
+        assertEquals(201,customer("POST","/api/cobranzas",manual(cliente,"10","["+destino(c,"10")+"]"),"admin.test","manual-one",true).statusCode());
+        int ops=scalar("SELECT COUNT(*) FROM dbo.operacion"),pagos=scalar("SELECT COUNT(*) FROM dbo.pago"),aplicaciones=scalar("SELECT COUNT(*) FROM dbo.aplicacion_pago");
+        var replay=customer("POST","/api/cobranzas",manual(cliente,"80.00","["+destino(a,"30.00")+","+destino(c,"50.0")+"]"),"seller.test","manual-ok",true);
+        assertEquals(201,replay.statusCode());assertEquals(response.body(),replay.body());
+        assertEquals(ops,scalar("SELECT COUNT(*) FROM dbo.operacion"));assertEquals(pagos,scalar("SELECT COUNT(*) FROM dbo.pago"));assertEquals(aplicaciones,scalar("SELECT COUNT(*) FROM dbo.aplicacion_pago"));
+        assertEquals(409,customer("POST","/api/cobranzas",manual(cliente,"80","["+destino(a,"31")+","+destino(c,"49")+"]"),"seller.test","manual-ok",true).statusCode());
+        assertEquals(409,customer("PATCH","/api/guias/"+a+"/importe",importeRequest(1,"110"),"admin.test","manual-history",true).statusCode());
+        int otro=crearClienteBusqueda("Manual otro",null,"manual-other");int ajena=guiaCobro(otro,"850004");
+        for(String lista:List.of("null","[]","[null]","["+destino(a,"5")+","+destino(a,"5")+"]","["+destino(a,"9")+"]","["+destino(a,"0")+"]","["+destino(a,"-1")+"]","["+destino(a,"10.001")+"]","["+destino(a,"100000000000000000.00")+"]"))
+            assertEquals(400,customer("POST","/api/cobranzas",manual(cliente,"10",lista),"seller.test","manual-invalid",true).statusCode());
+        assertEquals(404,customer("POST","/api/cobranzas",manual(cliente,"10","["+destino(2147483647,"10")+"]"),"seller.test","manual-missing",true).statusCode());
+        assertEquals(409,customer("POST","/api/cobranzas",manual(cliente,"10","["+destino(ajena,"10")+"]"),"seller.test","manual-wrong",true).statusCode());
+        assertEquals(409,customer("POST","/api/cobranzas",manual(cliente,"71","["+destino(a,"71")+"]"),"seller.test","manual-over",true).statusCode());
+        assertEquals(ops+2,scalar("SELECT COUNT(*) FROM dbo.operacion")); // cliente y guia ajenos; comandos rechazados no reservan claves.
+    }
+    @Test @Order(35) void manualRollbackCompleto() throws Exception {
+        int cliente=crearClienteBusqueda("Manual rollback",null,"manual-rollback-client");int a=guiaCobro(cliente,"850010"),b=guiaCobro(cliente,"850011");
+        String cuerpo=manual(cliente,"80","["+destino(b,"50")+","+destino(a,"30")+"]");
+        for(String fallo:List.of("aplicacion_pago","historial_cambio","operacion")) {
+            var tablas=List.of("operacion","cobranza","pago","aplicacion_pago","historial_cambio");var counts=new ArrayList<Integer>();for(String t:tablas)counts.add(scalar("SELECT COUNT(*) FROM dbo."+t));
+            var antes=List.of(getJsonGuia("/api/guias/"+a),getJsonGuia("/api/guias/"+b));
+            String check=switch(fallo){case "aplicacion_pago"->"venta_id<>"+b;case "historial_cambio"->"pago_id IS NULL";default->"tipo<>'REGISTRAR_COBRANZA' OR recibo_json='{}'";};
+            ejecutarSql("ALTER TABLE dbo."+fallo+" WITH NOCHECK ADD CONSTRAINT ck_manual_failure CHECK("+check+")");
+            try {
+                var response=customer("POST","/api/cobranzas",cuerpo,"seller.test","manual-retry-"+fallo,true);assertEquals(500,response.statusCode());assertEquals("",response.body());
+                for(int n=0;n<tablas.size();n++)assertEquals(counts.get(n),scalar("SELECT COUNT(*) FROM dbo."+tablas.get(n)));
+                assertEquals(antes,List.of(getJsonGuia("/api/guias/"+a),getJsonGuia("/api/guias/"+b)));
+            } finally {ejecutarSql("ALTER TABLE dbo."+fallo+" DROP CONSTRAINT ck_manual_failure");}
+        }
+        assertEquals(201,customer("POST","/api/cobranzas",cuerpo,"seller.test","manual-retry-operacion",true).statusCode());
+    }
+    @Test @Order(36) void manualConcurrencia() throws Exception {
+        for(int modo=0;modo<3;modo++) {
+            int cliente=crearClienteBusqueda("Manual carrera "+modo,null,"manual-race-client-"+modo);
+            int a=guiaCobro(cliente,String.format("%06d",850020+modo*2)),b=guiaCobro(cliente,String.format("%06d",850021+modo*2));
+            var one=customerRequest("POST","/api/cobranzas",manual(cliente,"150","["+destino(b,"60")+","+destino(a,"90")+"]"),"seller.test","manual-race-a-"+modo,true);
+            var two=modo==0?customerRequest("POST","/api/cobranzas",manual(cliente,"150","["+destino(a,"90")+","+destino(b,"60")+"]"),"admin.test","manual-race-b",true)
+                :modo==1?customerRequest("POST","/api/cobranzas",fifo(cliente,"150"),"admin.test","manual-race-fifo",true)
+                :customerRequest("PATCH","/api/guias/"+a+"/importe",importeRequest(0,"20"),"admin.test","manual-race-correction",true);
+            var race=competing(one,two,modo==2?"SELECT id FROM dbo.venta WITH (UPDLOCK,HOLDLOCK) WHERE id="+a:"SELECT id FROM dbo.cliente WITH (XLOCK,HOLDLOCK) WHERE id="+cliente);
+            if(modo<2)assertEquals(List.of(201,409),race.stream().map(HttpResponse::statusCode).sorted().toList());
+            else if(race.get(0).statusCode()==201)assertEquals(409,race.get(1).statusCode());else {assertEquals(409,race.get(0).statusCode());assertEquals(200,race.get(1).statusCode());}
+            assertTrue(getJsonGuia("/api/guias/"+a).get("saldoPendiente").asInt()>=0);assertTrue(getJsonGuia("/api/guias/"+b).get("saldoPendiente").asInt()>=0);
+        }
     }}

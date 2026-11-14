@@ -92,9 +92,17 @@ public class GuiaServiceImpl implements GuiaService {
  @Override
  @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
  public java.util.List<GuiaResponse> bloquearParaCobro(Integer clienteId) {
+  return bloquearGuiasParaCobro(clienteId,ventas.idsPorCliente(clienteId),HttpStatus.CONFLICT);
+ }
+ @Override
+ @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
+ public java.util.List<GuiaResponse> bloquearSeleccionParaCobro(Integer clienteId,java.util.List<Integer> ids) {
+  return bloquearGuiasParaCobro(clienteId,ids.stream().distinct().sorted().toList(),HttpStatus.NOT_FOUND);
+ }
+ private java.util.List<GuiaResponse> bloquearGuiasParaCobro(Integer clienteId,java.util.List<Integer> idsOrdenados,HttpStatus inexistente) {
   var bloqueadas=new java.util.ArrayList<Venta>();
-  for(Integer id:ventas.idsPorCliente(clienteId)) {
-   var venta=ventas.lockById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.CONFLICT));
+  for(Integer id:idsOrdenados) {
+   var venta=ventas.lockById(id).orElseThrow(()->new ResponseStatusException(inexistente));
    if(!venta.getCliente().getId().equals(clienteId)) throw new ResponseStatusException(HttpStatus.CONFLICT);
    bloqueadas.add(venta);
   }
