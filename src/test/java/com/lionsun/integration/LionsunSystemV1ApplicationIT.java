@@ -143,7 +143,7 @@ class LionsunSystemV1ApplicationIT {
                 .getEntities().stream().map(entity -> entity.getJavaType()).collect(java.util.stream.Collectors.toSet()));
         try (var connection = connection(); var statement = connection.createStatement();
                 var result = statement.executeQuery("SELECT version, success FROM dbo.flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank")) {
-            assertTrue(result.next()); assertEquals("1", result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("2", result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("3",result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("4",result.getString(1)); assertTrue(result.getBoolean(2)); assertFalse(result.next());
+            assertTrue(result.next()); assertEquals("1", result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("2", result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("3",result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("4",result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("5",result.getString(1)); assertTrue(result.getBoolean(2)); assertFalse(result.next());
         }
         assertTrue(users().findAll().isEmpty());
         try(var c=connection();var statement=c.createStatement();var result=statement.executeQuery("SELECT name FROM sys.tables")) {
@@ -621,6 +621,168 @@ class LionsunSystemV1ApplicationIT {
     }
     private tools.jackson.databind.JsonNode getJsonGuia(String path) throws Exception {
         return json.readTree(get(path,"seller.test",password).body());
+    }
+
+
+    private String importeRequest(long version,String importe) {
+        return "{\"version\":"+version+",\"motivo\":\"Correccion monetaria\",\"nuevoImporte\":"+importe+"}";
+    }
+    private void assertImportes(tools.jackson.databind.JsonNode guia,long version,String vigente) {
+        assertEquals(version,guia.get("version").asLong());
+        for(String campo:List.of("importeInicial","saldoInicial"))
+            assertEquals(0,new java.math.BigDecimal("100.00").compareTo(guia.get(campo).decimalValue()));
+        for(String campo:List.of("importeVigente","saldoPendiente"))
+            assertEquals(0,new java.math.BigDecimal(vigente).compareTo(guia.get(campo).decimalValue()));
+        assertEquals(2,guia.get("cantidadDocenas").asInt());
+    }
+    @Test @Order(24) void correccionMonetariaGuias() throws Exception {
+        var created=customer("POST","/api/clientes","{\"nombre\":\"Cliente monetario\"}","seller.test","money-client",true);
+        assertEquals(201,created.statusCode());
+        int cliente=json.readTree(created.body()).get("cliente").get("id").asInt();
+        String altaBody="{\"clienteId\":"+cliente+",\"numeroGuia\":\"810001\",\"fechaEntrega\":\"2026-01-01\",\"cantidadDocenas\":2,\"importeTotal\":100.00}";
+        var alta=customer("POST","/api/guias",altaBody,"seller.test","money-alta",true);
+        assertEquals(201,alta.statusCode());
+        int id=json.readTree(alta.body()).get("guia").get("id").asInt();
+        String path="/api/guias/"+id, money=path+"/importe", change=importeRequest(0,"130.00");
+        assertEquals(403,customer("PATCH",money,change,"seller.test","money-csrf",false).statusCode());
+        assertEquals(400,customer("PATCH",money,change,"seller.test",null,true).statusCode());
+        var inactive=HttpRequest.newBuilder(customerRequest("PATCH",money,change,"seller.test","money-inactive",true),(name,value)->!name.equalsIgnoreCase("Authorization"))
+            .header("Authorization",basic("inactive.test",password)).build();
+        assertEquals(401,client.send(inactive,HttpResponse.BodyHandlers.ofString()).statusCode());
+        for(String invalid:List.of("0","-1","1.001","100000000000000000.00","null"))
+            assertEquals(400,customer("PATCH",money,importeRequest(0,invalid),"seller.test","money-invalid",true).statusCode());
+        for(String invalid:List.of("{\"nuevoImporte\":120,\"motivo\":\"x\"}","{\"version\":0,\"nuevoImporte\":120}","{\"version\":0,\"motivo\":\" \" ,\"nuevoImporte\":120}"))
+            assertEquals(400,customer("PATCH",money,invalid,"seller.test","money-invalid",true).statusCode());
+        assertEquals(400,customer("PATCH",money,importeRequest(0,"100"),"seller.test","money-no-effect",true).statusCode());
+        assertEquals(404,customer("PATCH","/api/guias/2147483647/importe",change,"admin.test","money-missing",true).statusCode());
+        var aumento=customer("PATCH",money,change,"seller.test","money-up",true);
+        assertEquals(200,aumento.statusCode(),aumento.body());
+        assertImportes(json.readTree(aumento.body()).get("guia"),1,"130");
+        assertEquals(aumento.body(),customer("PATCH",money,importeRequest(0,"130.0"),"seller.test","money-up",true).body());
+        assertEquals(409,customer("PATCH",money,importeRequest(0,"131"),"seller.test","money-up",true).statusCode());
+        assertEquals(409,customer("PATCH",money,change,"seller.test","money-stale",true).statusCode());
+        var baja=customer("PATCH",money,importeRequest(1,"90"),"admin.test","money-down",true);
+        assertEquals(200,baja.statusCode(),baja.body());
+        assertImportes(json.readTree(baja.body()).get("guia"),2,"90");
+        assertImportes(getJsonGuia(path),2,"90");
+        assertImportes(json.readTree(get("/api/guias?numero=810001","seller.test",password).body()),2,"90");
+        assertImportes(json.readTree(get("/api/clientes/"+cliente+"/guias","seller.test",password).body()).get("content").get(0),2,"90");
+        var basica=customer("PATCH",path,"{\"version\":2,\"motivo\":\"Texto\",\"observaciones\":\"Corregida\"}","seller.test","money-basic",true);
+        assertEquals(200,basica.statusCode());assertImportes(json.readTree(basica.body()).get("guia"),3,"90");
+        assertEquals(alta.body(),customer("POST","/api/guias",altaBody,"seller.test","money-alta",true).body());
+        assertEquals(aumento.body(),customer("PATCH",money,change,"seller.test","money-up",true).body());
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.ajuste WHERE venta_id="+id+" AND tipo='INICIAL' AND monto=100 AND fecha_efectiva='2026-01-01'"));
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.ajuste WHERE venta_id="+id+" AND tipo='CORRECCION_CARGO' AND monto=30"));
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.ajuste WHERE venta_id="+id+" AND tipo='CORRECCION_ABONO' AND monto=40"));
+        String hoy=java.time.LocalDate.now(context.getBean(java.time.Clock.class).withZone(java.time.ZoneId.of("America/Lima"))).toString();
+        assertEquals(2,scalar("SELECT COUNT(*) FROM dbo.ajuste WHERE venta_id="+id+" AND tipo<>'INICIAL' AND fecha_efectiva='"+hoy+"'"));
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.historial_cambio h JOIN dbo.operacion o ON o.id=h.operacion_id WHERE h.venta_id="+id+" AND o.tipo='CORREGIR_IMPORTE_GUIA' AND o.motivo=N'Correccion monetaria' AND o.actor_id="+users().findByUsername("seller.test").orElseThrow().getId()+" AND JSON_VALUE(h.antes_json,'$.importeVigente')=100.00 AND JSON_VALUE(h.despues_json,'$.importeVigente')=130.00"));
+        var other=customer("POST","/api/guias",altaBody.replace("810001","810002"),"admin.test","money-other",true);
+        int otherId=json.readTree(other.body()).get("guia").get("id").asInt();
+        assertEquals(403,customer("PATCH","/api/guias/"+otherId+"/importe",change,"seller.test","money-denied",true).statusCode());
+        // Restricciones temporales exclusivamente en esta base descartable.
+        for(String table:List.of("historial_cambio","operacion")) {
+            int ops=scalar("SELECT COUNT(*) FROM dbo.operacion"),hist=scalar("SELECT COUNT(*) FROM dbo.historial_cambio"),movs=scalar("SELECT COUNT(*) FROM dbo.ajuste");
+            var antes=getJsonGuia(path);
+            String check=table.equals("historial_cambio")?"venta_id<>"+id+" OR venta_id IS NULL":"recibo_json='{}' OR tipo<>'CORREGIR_IMPORTE_GUIA'";
+            try(var c=connection();var st=c.createStatement()) {
+                st.execute("ALTER TABLE dbo."+table+" WITH NOCHECK ADD CONSTRAINT ck_money_failure CHECK ("+check+")");
+                try {
+                    var fallo=customer("PATCH",money,importeRequest(3,"95"),"seller.test","money-rollback-"+table,true);
+                    assertEquals(500,fallo.statusCode());assertEquals("",fallo.body());
+                    assertEquals(ops,scalar("SELECT COUNT(*) FROM dbo.operacion"));assertEquals(hist,scalar("SELECT COUNT(*) FROM dbo.historial_cambio"));
+                    assertEquals(movs,scalar("SELECT COUNT(*) FROM dbo.ajuste"));assertEquals(antes,getJsonGuia(path));
+                } finally {st.execute("ALTER TABLE dbo."+table+" DROP CONSTRAINT ck_money_failure");}
+            }
+        }
+        assertEquals(200,customer("PATCH",money,importeRequest(3,"95"),"seller.test","money-rollback-operacion",true).statusCode());
+        var one=customerRequest("PATCH",money,importeRequest(4,"110"),"seller.test","money-race",true);
+        var two=customerRequest("PATCH",path,"{\"version\":4,\"motivo\":\"Carrera basica\",\"observaciones\":\"Carrera\"}","admin.test","money-race-basic",true);
+        var race=competing(one,two,"SELECT id FROM dbo.venta WITH (UPDLOCK,HOLDLOCK) WHERE id="+id);
+        assertEquals(List.of(200,409),race.stream().map(HttpResponse::statusCode).sorted().toList());
+        assertImportes(getJsonGuia(path),5,race.get(0).statusCode()==200?"110":"95");
+        // Un escritor sin confirmar cambia versi?n y deuda. Cada GET debe esperar
+        // y, tras rollback, devolver los datos confirmados, nunca una mezcla.
+        var confirmado=getJsonGuia(path);
+        for(String ruta:List.of(path,"/api/guias?numero=810001","/api/clientes/"+cliente+"/guias")) {
+            try(var c=connection();var st=c.createStatement()) {
+                c.setAutoCommit(false);
+                st.executeUpdate("UPDATE dbo.venta SET version=version+1 WHERE id="+id);
+                st.executeUpdate("UPDATE dbo.ajuste SET monto=101 WHERE venta_id="+id+" AND tipo='INICIAL'");
+                var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).header("Authorization",basic("seller.test",password)).GET().build();
+                var lectura=client.sendAsync(request,HttpResponse.BodyHandlers.ofString());
+                boolean esperando=false;
+                try {
+                    long limite=System.nanoTime()+java.time.Duration.ofSeconds(10).toNanos();
+                    while(System.nanoTime()<limite && !lectura.isDone()) {
+                        try(var rs=st.executeQuery("SELECT COUNT(*) FROM sys.dm_exec_requests WHERE blocking_session_id=@@SPID AND wait_type LIKE 'LCK%'")) {
+                            rs.next();if(rs.getInt(1)>0) {esperando=true;break;}
+                        }
+                        Thread.sleep(50);
+                    }
+                } finally {c.rollback();}
+                assertTrue(esperando,"GET debe bloquearse ante escritura pendiente: "+ruta);
+                var respuesta=lectura.get(20,java.util.concurrent.TimeUnit.SECONDS);
+                assertEquals(200,respuesta.statusCode());
+                var vista=json.readTree(respuesta.body());
+                if(ruta.contains("/clientes/")) {
+                    var contenido=vista.get("content");
+                    for(int n=0;n<contenido.size();n++) if(contenido.get(n).get("id").asInt()==id) {vista=contenido.get(n);break;}
+                }
+                assertEquals(confirmado,vista);
+            }
+        }
+        try(var c=connection();var st=c.createStatement()) {
+            st.execute("CREATE TABLE dbo.money_incompatible (id int)");
+            try {for(String actor:List.of("seller.test","admin.test"))
+                assertEquals(503,customer("PATCH",money,importeRequest(5,"120"),actor,"money-barrier-"+actor,true).statusCode());
+            } finally {st.execute("DROP TABLE dbo.money_incompatible");}
+        }
+    }
+
+
+    @Test @Order(25) void lecturasGuiasRetienenBloqueoHastaLeerMovimientos() throws Exception {
+        var clienteResponse=customer("POST","/api/clientes","{\"nombre\":\"Cliente locks\"}","seller.test","money-lock-client",true);
+        assertEquals(201,clienteResponse.statusCode());
+        int cliente=json.readTree(clienteResponse.body()).get("cliente").get("id").asInt();
+        String alta="{\"clienteId\":"+cliente+",\"numeroGuia\":\"810010\",\"fechaEntrega\":\"2026-01-01\",\"cantidadDocenas\":2,\"importeTotal\":100.00}";
+        var creada=customer("POST","/api/guias",alta,"seller.test","money-lock-alta",true);
+        assertEquals(201,creada.statusCode());
+        int id=json.readTree(creada.body()).get("guia").get("id").asInt();
+        var repository=context.getBean(com.lionsun.guias.repository.VentaRepository.class);
+        var ajustes=context.getBean(com.lionsun.guias.repository.AjusteRepository.class);
+        var jdbc=context.getBean(org.springframework.jdbc.core.JdbcTemplate.class);
+        var transaction=new org.springframework.transaction.support.TransactionTemplate(context.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        transaction.setReadOnly(true);
+        for(int modo=0;modo<3;modo++) {
+            final int lectura=modo;
+            var request=customerRequest("PATCH","/api/guias/"+id+"/importe",importeRequest(modo,Integer.toString(110+modo)),"seller.test","money-lock-"+modo,true);
+            java.util.concurrent.CompletableFuture<HttpResponse<String>> escritura=transaction.execute(status->{
+                var venta=switch(lectura) {
+                    case 0 -> repository.findById(id).orElseThrow();
+                    case 1 -> repository.findByNumeroGuia("810010").orElseThrow();
+                    default -> repository.findByClienteId(cliente,org.springframework.data.domain.PageRequest.of(0,20)).getContent().get(0);
+                };
+                assertEquals(lectura,venta.getVersion());
+                int spid=jdbc.queryForObject("SELECT @@SPID",Integer.class);
+                var future=client.sendAsync(request,HttpResponse.BodyHandlers.ofString());
+                try {
+                    boolean esperando=false;
+                    long limite=System.nanoTime()+java.time.Duration.ofSeconds(10).toNanos();
+                    while(System.nanoTime()<limite && !future.isDone()) {
+                        if(scalar("SELECT COUNT(*) FROM sys.dm_exec_requests WHERE blocking_session_id="+spid+" AND wait_type LIKE 'LCK%'")>0) {esperando=true;break;}
+                        Thread.sleep(50);
+                    }
+                    assertTrue(esperando,"La lectura debe retener el lock de Venta, modo="+lectura);
+                    assertEquals(lectura+1,ajustes.movimientosPorVentas(List.of(id)).size());
+                    assertFalse(future.isDone());
+                    return future;
+                } catch(Exception e) {throw new RuntimeException(e);}
+            });
+            var response=escritura.get(20,java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(200,response.statusCode(),response.body());
+            assertImportes(json.readTree(response.body()).get("guia"),modo+1,Integer.toString(110+modo));
+        }
     }
 
     private int customerId;

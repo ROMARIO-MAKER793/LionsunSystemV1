@@ -7,6 +7,11 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 public class GuiaController {
  private final GuiaService service;
+ @PatchMapping("/api/guias/{id}/importe")
+ public ResponseEntity<String> corregirImporte(@PathVariable Integer id,@RequestHeader("Idempotency-Key") String key,
+     @Valid @RequestBody com.lionsun.guias.dto.CorregirImporteGuiaRequest request) {
+  return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(service.corregirImporte(id,key,request));
+ }
  @PatchMapping("/api/guias/{id}")
  public ResponseEntity<String> corregir(@PathVariable Integer id,@RequestHeader("Idempotency-Key") String key,
      @Valid @RequestBody com.lionsun.guias.dto.CorregirGuiaBasicaRequest request) {

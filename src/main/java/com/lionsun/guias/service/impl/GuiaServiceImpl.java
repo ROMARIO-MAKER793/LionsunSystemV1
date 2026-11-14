@@ -33,6 +33,8 @@ public class GuiaServiceImpl implements GuiaService {
  private final Clock clock;
  private final com.lionsun.guias.service.BarreraFaseSinPagos barrera;
  private final JsonMapper json=JsonMapper.builder().build();
+ @jakarta.persistence.PersistenceContext
+ private jakarta.persistence.EntityManager entityManager;
 
  public GuiaServiceImpl(VentaRepository ventas,AjusteRepository ajustes,ClienteRepository clientes,
     UsuarioRepository usuarios,HistorialCambioRepository historial,EjecutorOperacion ejecutor,GuiaMapper mapper,Clock clock,
@@ -71,25 +73,88 @@ public class GuiaServiceImpl implements GuiaService {
   var pagina=ventas.findByClienteId(clienteId,org.springframework.data.domain.PageRequest.of(page,size,orden));
   if(pagina.isEmpty()) return new PaginaGuiasResponse(java.util.List.of(),page,size,false);
   var ids=pagina.getContent().stream().map(Venta::getId).toList();
-  var importes=new java.util.HashMap<Integer,java.math.BigDecimal>();
-  for(var inicial:ajustes.importesPorVentasYTipo(ids,TipoAjuste.INICIAL)) {
-   var monto=inicial.getMonto();
-   if(monto==null || monto.signum()<=0 || importes.putIfAbsent(inicial.getVentaId(),monto)!=null)
-    throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
-  }
+  var importes=importesPorGuias(ids);
   var contenido=pagina.getContent().stream().map(venta->{
    var monto=importes.get(venta.getId());
-   if(monto==null) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
-   return mapper.toResponse(venta,monto);
+   return mapper.toResponse(venta,monto.inicial(),monto.vigente());
   }).toList();
   return new PaginaGuiasResponse(contenido,page,size,pagina.hasNext());
  }
 
+ private static final java.math.BigDecimal MAXIMO = new java.math.BigDecimal("99999999999999999.99");
+ private record Importes(java.math.BigDecimal inicial,java.math.BigDecimal vigente) {}
+
+ // Las guias permanecen bloqueadas durante la consulta de movimientos y el mapeo.
+ private java.util.Map<Integer,Importes> importesPorGuias(java.util.List<Integer> ids) {
+  var iniciales=new java.util.HashMap<Integer,java.math.BigDecimal>();
+  var vigentes=new java.util.HashMap<Integer,java.math.BigDecimal>();
+  for(var movimiento:ajustes.movimientosPorVentas(ids)) {
+   var monto=movimiento.getMonto();
+   var tipo=movimiento.getTipo();
+   if(!ids.contains(movimiento.getVentaId()) || tipo==null || monto==null || monto.signum()<=0 ||
+       monto.compareTo(MAXIMO)>0 || monto.stripTrailingZeros().scale()>2)
+    throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
+   if(tipo==TipoAjuste.INICIAL && iniciales.putIfAbsent(movimiento.getVentaId(),monto)!=null)
+    throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
+   var firmado=switch(tipo) {
+    case INICIAL,CORRECCION_CARGO -> monto;
+    case CORRECCION_ABONO -> monto.negate();
+   };
+   vigentes.merge(movimiento.getVentaId(),firmado,java.math.BigDecimal::add);
+  }
+  var resultado=new java.util.HashMap<Integer,Importes>();
+  for(Integer id:ids) {
+   var vigente=vigentes.get(id);
+   if(!iniciales.containsKey(id) || vigente==null || vigente.signum()<=0 || vigente.compareTo(MAXIMO)>0)
+    throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
+   resultado.put(id,new Importes(iniciales.get(id),vigente));
+  }
+  return resultado;
+ }
+
  private GuiaResponse respuestaConsulta(Venta venta) {
-  var importes=ajustes.importesPorVentaYTipo(venta.getId(),TipoAjuste.INICIAL);
-  if(importes.size()!=1 || importes.get(0)==null || importes.get(0).signum()<=0)
-   throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
-  return mapper.toResponse(venta,importes.get(0));
+  var importes=importesPorGuias(java.util.List.of(venta.getId())).get(venta.getId());
+  return mapper.toResponse(venta,importes.inicial(),importes.vigente());
+ }
+
+ @Override public String corregirImporte(Integer id,String key,CorregirImporteGuiaRequest r) {
+  String motivo=r==null?null:ComandoCanonico.text(r.motivo());
+  if(r==null || r.version()==null || r.version()<0 || motivo==null || motivo.length()>1000 ||
+      r.nuevoImporte()==null || r.nuevoImporte().signum()<=0 || r.nuevoImporte().compareTo(MAXIMO)>0)
+   throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+  java.math.BigDecimal nuevo;
+  try {nuevo=r.nuevoImporte().setScale(2,RoundingMode.UNNECESSARY);}
+  catch(ArithmeticException e) {throw new ResponseStatusException(HttpStatus.BAD_REQUEST);}
+  var actor=usuarios.findByUsername(SecurityContextHolder.getContext().getAuthentication().getName())
+    .filter(u->Boolean.TRUE.equals(u.getActivo())).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+  return ejecutor.execute(actor.getId(),"CORREGIR_IMPORTE_GUIA",key,
+    ComandoCanonico.hash("CORREGIR_IMPORTE_GUIA",id,r.version(),motivo,nuevo.toPlainString()),motivo,operacion->{
+    barrera.verificar();
+    var venta=ventas.lockById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+    if(actor.getRol()==RolUsuario.VENDEDOR && !actor.getId().equals(venta.getVendedor().getId()))
+     throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(!java.util.Objects.equals(r.version(),venta.getVersion()))
+     throw new ResponseStatusException(HttpStatus.CONFLICT);
+    var antes=respuestaConsulta(venta);
+    var diferencia=nuevo.subtract(antes.importeVigente());
+    if(diferencia.signum()==0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    // Obtener el lock exclusivo de la fila antes de insertar movimientos hijos:
+    // un lector con lock compartido puede terminar de leer sin esperar al hijo.
+    entityManager.lock(venta,jakarta.persistence.LockModeType.PESSIMISTIC_FORCE_INCREMENT);
+    var ajuste=new Ajuste();
+    ajuste.setVenta(venta);ajuste.setCliente(venta.getCliente());ajuste.setOperacionId(operacion.getId());
+    ajuste.setTipo(diferencia.signum()>0?TipoAjuste.CORRECCION_CARGO:TipoAjuste.CORRECCION_ABONO);
+    ajuste.setMonto(diferencia.abs());ajuste.setSecuencia(1);
+    ajuste.setFechaEfectiva(LocalDate.now(clock.withZone(ZoneId.of("America/Lima"))));
+    ajustes.saveAndFlush(ajuste);
+    ventas.flush();
+    var despues=mapper.toResponse(venta,antes.importeInicial(),nuevo);
+    var cambio=new HistorialCambio();
+    cambio.setOperacionId(operacion.getId());cambio.setVentaId(id);
+    cambio.setAntes(json.writeValueAsString(antes));cambio.setDespues(json.writeValueAsString(despues));
+    historial.saveAndFlush(cambio);
+    return json.writeValueAsString(new ReciboGuiaResponse(1,operacion.getId(),despues));
+  });
  }
 
  @Override public String corregir(Integer id,String key,CorregirGuiaBasicaRequest r) {
@@ -123,7 +188,7 @@ public class GuiaServiceImpl implements GuiaService {
      throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     venta.setCantidadDocenas(docenas);venta.setFechaEntrega(fecha);venta.setObservaciones(texto);
     ventas.flush();
-    var despues=mapper.toResponse(venta,antes.importeInicial());
+    var despues=mapper.toResponse(venta,antes.importeInicial(),antes.importeVigente());
     var cambio=new HistorialCambio();
     cambio.setOperacionId(operacion.getId());cambio.setVentaId(id);
     cambio.setAntes(json.writeValueAsString(antes));cambio.setDespues(json.writeValueAsString(despues));
