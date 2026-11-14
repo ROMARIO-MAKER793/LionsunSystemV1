@@ -4,6 +4,8 @@ import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 @RestControllerAdvice(basePackageClasses=GuiaController.class)
 public class ManejadorErroresGuia {
+ @ExceptionHandler(org.springframework.dao.OptimisticLockingFailureException.class)
+ public ResponseEntity<Void> versionDesactualizada() {return ResponseEntity.status(HttpStatus.CONFLICT).build();}
  @ExceptionHandler(DataIntegrityViolationException.class)
  public ResponseEntity<Void> conflicto(DataIntegrityViolationException exception) {
   for (Throwable cause = exception; cause != null; cause = cause.getCause()) {

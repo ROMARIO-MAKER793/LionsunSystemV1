@@ -31,12 +31,15 @@ public class GuiaServiceImpl implements GuiaService {
  private final EjecutorOperacion ejecutor;
  private final GuiaMapper mapper;
  private final Clock clock;
+ private final com.lionsun.guias.service.BarreraFaseSinPagos barrera;
  private final JsonMapper json=JsonMapper.builder().build();
 
  public GuiaServiceImpl(VentaRepository ventas,AjusteRepository ajustes,ClienteRepository clientes,
-    UsuarioRepository usuarios,HistorialCambioRepository historial,EjecutorOperacion ejecutor,GuiaMapper mapper,Clock clock) {
+    UsuarioRepository usuarios,HistorialCambioRepository historial,EjecutorOperacion ejecutor,GuiaMapper mapper,Clock clock,
+    com.lionsun.guias.service.BarreraFaseSinPagos barrera) {
   this.ventas=ventas; this.ajustes=ajustes; this.clientes=clientes; this.usuarios=usuarios;
   this.historial=historial; this.ejecutor=ejecutor; this.mapper=mapper; this.clock=clock;
+  this.barrera=barrera;
  }
 
  @Override
@@ -87,6 +90,46 @@ public class GuiaServiceImpl implements GuiaService {
   if(importes.size()!=1 || importes.get(0)==null || importes.get(0).signum()<=0)
    throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
   return mapper.toResponse(venta,importes.get(0));
+ }
+
+ @Override public String corregir(Integer id,String key,CorregirGuiaBasicaRequest r) {
+  String motivo=r==null?null:ComandoCanonico.text(r.getMotivo());
+  String observaciones=r==null?null:ComandoCanonico.text(r.getObservaciones());
+  if(r==null || r.getVersion()==null || r.getVersion()<0 || motivo==null || motivo.length()>1000
+     || (!r.tieneDocenas() && !r.tieneFecha() && !r.tieneObservaciones())
+     || (r.tieneDocenas() && (r.getCantidadDocenas()==null || r.getCantidadDocenas()<=0))
+     || (r.tieneFecha() && (r.getFechaEntrega()==null ||
+        r.getFechaEntrega().isAfter(LocalDate.now(clock.withZone(ZoneId.of("America/Lima"))))))
+     || (r.getObservaciones()!=null && r.getObservaciones().length()>1000))
+   throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+  var actor=usuarios.findByUsername(SecurityContextHolder.getContext().getAuthentication().getName())
+    .filter(u->Boolean.TRUE.equals(u.getActivo())).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+  return ejecutor.execute(actor.getId(),"CORREGIR_GUIA_BASICA",key,
+    ComandoCanonico.hash("CORREGIR_GUIA_BASICA",id,r.getVersion(),motivo,
+      r.tieneDocenas(),r.getCantidadDocenas(),r.tieneFecha(),
+      r.getFechaEntrega()==null?null:r.getFechaEntrega().toString(),r.tieneObservaciones(),observaciones),motivo,operacion->{
+    barrera.verificar();
+    var venta=ventas.lockById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+    if(actor.getRol()==RolUsuario.VENDEDOR && !actor.getId().equals(venta.getVendedor().getId()))
+     throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(!java.util.Objects.equals(r.getVersion(),venta.getVersion()))
+     throw new ResponseStatusException(HttpStatus.CONFLICT);
+    var antes=respuestaConsulta(venta);
+    Integer docenas=r.tieneDocenas()?r.getCantidadDocenas():venta.getCantidadDocenas();
+    LocalDate fecha=r.tieneFecha()?r.getFechaEntrega():venta.getFechaEntrega();
+    String texto=r.tieneObservaciones()?observaciones:venta.getObservaciones();
+    if(java.util.Objects.equals(docenas,venta.getCantidadDocenas()) &&
+       java.util.Objects.equals(fecha,venta.getFechaEntrega()) && java.util.Objects.equals(texto,venta.getObservaciones()))
+     throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    venta.setCantidadDocenas(docenas);venta.setFechaEntrega(fecha);venta.setObservaciones(texto);
+    ventas.flush();
+    var despues=mapper.toResponse(venta,antes.importeInicial());
+    var cambio=new HistorialCambio();
+    cambio.setOperacionId(operacion.getId());cambio.setVentaId(id);
+    cambio.setAntes(json.writeValueAsString(antes));cambio.setDespues(json.writeValueAsString(despues));
+    historial.saveAndFlush(cambio);
+    return json.writeValueAsString(new ReciboGuiaResponse(1,operacion.getId(),despues));
+  });
  }
 
  @Override public String registrar(String key,RegistrarGuiaRequest r) {

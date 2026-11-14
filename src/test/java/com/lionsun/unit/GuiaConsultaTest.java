@@ -14,7 +14,7 @@ class GuiaConsultaTest {
  private final VentaRepository ventas=mock(VentaRepository.class);
  private final AjusteRepository ajustes=mock(AjusteRepository.class);
  private final GuiaMapper mapper=mock(GuiaMapper.class);
- private final GuiaServiceImpl service=new GuiaServiceImpl(ventas,ajustes,null,null,null,null,mapper,null);
+ private final GuiaServiceImpl service=new GuiaServiceImpl(ventas,ajustes,null,null,null,null,mapper,null,null);
  @Test void numeroInvalidoNoConsultaPersistencia() {
   for(String numero:new String[]{null,"123","000123 ","１２３４５６"})
    assertEquals(400,assertThrows(ResponseStatusException.class,()->service.buscarPorNumero(numero)).getStatusCode().value());

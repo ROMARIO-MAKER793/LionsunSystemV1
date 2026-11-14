@@ -143,7 +143,7 @@ class LionsunSystemV1ApplicationIT {
                 .getEntities().stream().map(entity -> entity.getJavaType()).collect(java.util.stream.Collectors.toSet()));
         try (var connection = connection(); var statement = connection.createStatement();
                 var result = statement.executeQuery("SELECT version, success FROM dbo.flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank")) {
-            assertTrue(result.next()); assertEquals("1", result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("2", result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("3",result.getString(1)); assertTrue(result.getBoolean(2)); assertFalse(result.next());
+            assertTrue(result.next()); assertEquals("1", result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("2", result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("3",result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("4",result.getString(1)); assertTrue(result.getBoolean(2)); assertFalse(result.next());
         }
         assertTrue(users().findAll().isEmpty());
         try(var c=connection();var statement=c.createStatement();var result=statement.executeQuery("SELECT name FROM sys.tables")) {
@@ -547,6 +547,80 @@ class LionsunSystemV1ApplicationIT {
                 s.execute("CREATE UNIQUE INDEX uq_ajuste_inicial ON dbo.ajuste(venta_id) WHERE tipo='INICIAL'");
             }
         }
+    }
+
+    @Test @Order(23) void correccionBasicaGuiasAuditada() throws Exception {
+        var created=customer("POST","/api/clientes","{\"nombre\":\"Cliente correccion\"}","seller.test","corr-client",true);
+        assertEquals(201,created.statusCode());
+        int cliente=json.readTree(created.body()).get("cliente").get("id").asInt();
+        String body="{\"clienteId\":"+cliente+",\"numeroGuia\":\"800001\",\"fechaEntrega\":\"2026-01-01\",\"cantidadDocenas\":2,\"importeTotal\":123.45}";
+        var alta=customer("POST","/api/guias",body,"seller.test","corr-alta",true);
+        assertEquals(201,alta.statusCode());
+        int id=json.readTree(alta.body()).get("guia").get("id").asInt();
+        String path="/api/guias/"+id;
+        String change="{\"version\":0,\"motivo\":\"Docenas correctas\",\"cantidadDocenas\":3}";
+        assertEquals(403,customer("PATCH",path,change,"seller.test","corr-no-csrf",false).statusCode());
+        var corrected=customer("PATCH",path,change,"seller.test","corr-one",true);
+        assertEquals(200,corrected.statusCode());
+        assertEquals(1,json.readTree(corrected.body()).get("guia").get("version").asLong());
+        assertEquals(corrected.body(),customer("PATCH",path,change,"seller.test","corr-one",true).body());
+        assertEquals(409,customer("PATCH",path,change.replace(":3}",":4}"),"seller.test","corr-one",true).statusCode());
+        assertEquals(409,customer("PATCH",path,change.replace(":3}",":4}"),"seller.test","corr-stale",true).statusCode());
+        assertEquals(400,customer("PATCH",path,change.replace("\"version\":0","\"version\":1"),"seller.test","corr-no-effect",true).statusCode());
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.historial_cambio h JOIN dbo.operacion o ON o.id=h.operacion_id WHERE h.venta_id="+id+" AND o.tipo='CORREGIR_GUIA_BASICA' AND o.motivo=N'Docenas correctas' AND JSON_VALUE(h.antes_json,'$.cantidadDocenas')='2' AND JSON_VALUE(h.despues_json,'$.cantidadDocenas')='3'"));
+        var other=customer("POST","/api/guias",body.replace("800001","800002"),"admin.test","corr-other",true);
+        assertEquals(201,other.statusCode());
+        int otherId=json.readTree(other.body()).get("guia").get("id").asInt();
+        assertEquals(403,customer("PATCH","/api/guias/"+otherId,change,"seller.test","corr-forbidden",true).statusCode());
+        String date="{\"version\":1,\"motivo\":\"Entrega correcta\",\"fechaEntrega\":\"2026-01-02\",\"observaciones\":\"Texto nuevo\"}";
+        assertEquals(200,customer("PATCH",path,date,"admin.test","corr-date",true).statusCode());
+        assertEquals(200,customer("PATCH",path,"{\"version\":2,\"motivo\":\"Limpiar\",\"observaciones\":null}","seller.test","corr-clear",true).statusCode());
+        var current=json.readTree(get(path,"seller.test",password).body());
+        assertTrue(current.get("observaciones").isNull());assertEquals(3,current.get("cantidadDocenas").asInt());
+        assertEquals("2026-01-02",current.get("fechaEntrega").asText());
+        for(String invalid:List.of(
+          "{\"version\":3,\"motivo\":\"vacio\"}",
+          "{\"version\":3,\"cantidadDocenas\":4}",
+          "{\"motivo\":\"sin version\",\"cantidadDocenas\":4}",
+          "{\"version\":3,\"motivo\":\" \",\"cantidadDocenas\":4}",
+          "{\"version\":3,\"motivo\":\"nulo\",\"cantidadDocenas\":null}",
+          "{\"version\":3,\"motivo\":\"nulo\",\"fechaEntrega\":null}",
+          "{\"version\":3,\"motivo\":\"fraccion\",\"cantidadDocenas\":1.5}",
+          "{\"version\":3,\"motivo\":\"negativo\",\"cantidadDocenas\":0}",
+          "{\"version\":3,\"motivo\":\"futuro\",\"fechaEntrega\":\"2999-01-01\"}",
+          "{\"version\":3,\"motivo\":\"importe\",\"importeTotal\":1}"))
+            assertEquals(400,customer("PATCH",path,invalid,"seller.test","corr-invalid",true).statusCode());
+        assertEquals(404,customer("PATCH","/api/guias/2147483647",change,"admin.test","corr-missing",true).statusCode());
+        int ops=scalar("SELECT COUNT(*) FROM dbo.operacion"),history=scalar("SELECT COUNT(*) FROM dbo.historial_cambio");
+        try(var c=connection();var s=c.createStatement()) {
+            s.execute("ALTER TABLE dbo.historial_cambio WITH NOCHECK ADD CONSTRAINT ck_corr_failure CHECK (venta_id<>"+id+" OR venta_id IS NULL)");
+            try {
+                assertEquals(500,customer("PATCH",path,change.replace("\"version\":0","\"version\":3").replace(":3}",":4}"),"seller.test","corr-rollback",true).statusCode());
+                assertEquals(ops,scalar("SELECT COUNT(*) FROM dbo.operacion"));
+                assertEquals(history,scalar("SELECT COUNT(*) FROM dbo.historial_cambio"));
+                assertEquals(current,getJsonGuia(path));
+            } finally {s.execute("ALTER TABLE dbo.historial_cambio DROP CONSTRAINT ck_corr_failure");}
+        }
+        assertEquals(200,customer("PATCH",path,change.replace("\"version\":0","\"version\":3").replace(":3}",":4}"),"seller.test","corr-rollback",true).statusCode());
+        var one=customerRequest("PATCH",path,"{\"version\":4,\"motivo\":\"Carrera A\",\"cantidadDocenas\":5}","seller.test","corr-race-a",true);
+        var two=customerRequest("PATCH",path,"{\"version\":4,\"motivo\":\"Carrera B\",\"cantidadDocenas\":6}","admin.test","corr-race-b",true);
+        var race=competing(one,two,"SELECT id FROM dbo.venta WITH (UPDLOCK,HOLDLOCK) WHERE id="+id);
+        assertEquals(List.of(200,409),race.stream().map(HttpResponse::statusCode).sorted().toList());
+        assertEquals(2,scalar("SELECT COUNT(*) FROM dbo.ajuste WHERE venta_id IN ("+id+","+otherId+")"));
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.ajuste WHERE venta_id="+id+" AND monto=123.45 AND fecha_efectiva='2026-01-01'"));
+        assertEquals(5,getJsonGuia(path).get("version").asLong());
+        int before=scalar("SELECT COUNT(*) FROM dbo.operacion");
+        try(var c=connection();var s=c.createStatement()) {
+            s.execute("CREATE TABLE dbo.prueba_fase_incompatible (id int)");
+            try {
+                assertEquals(503,customer("PATCH",path,"{\"version\":5,\"motivo\":\"Barrera\",\"cantidadDocenas\":8}","admin.test","corr-barrier",true).statusCode());
+                assertEquals(before,scalar("SELECT COUNT(*) FROM dbo.operacion"));
+                assertEquals(5,getJsonGuia(path).get("version").asLong());
+            } finally {s.execute("DROP TABLE dbo.prueba_fase_incompatible");}
+        }
+    }
+    private tools.jackson.databind.JsonNode getJsonGuia(String path) throws Exception {
+        return json.readTree(get(path,"seller.test",password).body());
     }
 
     private int customerId;

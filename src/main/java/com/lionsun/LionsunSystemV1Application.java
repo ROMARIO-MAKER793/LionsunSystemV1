@@ -22,7 +22,8 @@ import org.springframework.context.annotation.Import;
         com.lionsun.guias.controller.GuiaController.class,
         com.lionsun.guias.controller.ManejadorErroresGuia.class,
         com.lionsun.guias.service.impl.GuiaServiceImpl.class,
-        com.lionsun.guias.mapper.GuiaMapper.class})
+        com.lionsun.guias.mapper.GuiaMapper.class,
+        com.lionsun.guias.service.BarreraFaseSinPagos.class})
 public class LionsunSystemV1Application {
 
 	public static void main(String[] args) {
