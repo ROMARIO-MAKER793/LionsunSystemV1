@@ -47,7 +47,10 @@ public class GuiaServiceImpl implements GuiaService {
  @Override
  @org.springframework.transaction.annotation.Transactional(readOnly=true)
  public GuiaResponse obtener(Integer id) {
+  Integer clienteId=clienteDeGuia(id);
+  bloquearCuentaLectura(clienteId);
   var venta=ventas.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+  verificarCliente(venta,clienteId);
   return respuestaConsulta(venta);
  }
 
@@ -56,7 +59,10 @@ public class GuiaServiceImpl implements GuiaService {
  public GuiaResponse buscarPorNumero(String numero) {
   if(numero==null || !numero.matches("[0-9]{6}"))
    throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+  Integer clienteId=ventas.clientePorNumero(numero).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+  bloquearCuentaLectura(clienteId);
   var venta=ventas.findByNumeroGuia(numero).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+  verificarCliente(venta,clienteId);
   return respuestaConsulta(venta);
  }
 
@@ -65,8 +71,7 @@ public class GuiaServiceImpl implements GuiaService {
  public PaginaGuiasResponse listarPorCliente(Integer clienteId,int page,int size) {
   if(page<0 || size<1 || size>100)
    throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-  if(!clientes.existsById(clienteId))
-   throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+  bloquearCuentaLectura(clienteId);
   var orden=org.springframework.data.domain.Sort.by(
     org.springframework.data.domain.Sort.Order.desc("fechaEntrega"),
     org.springframework.data.domain.Sort.Order.desc("id"));
@@ -82,6 +87,40 @@ public class GuiaServiceImpl implements GuiaService {
   return new PaginaGuiasResponse(contenido,page,size,pagina.hasNext());
  }
 
+ // Requiere el lock del cliente tomado por el comando de cobranza. Todas las guias
+ // se bloquean por ID antes de leer fechas/saldos: F3 puede cambiar la fecha FIFO.
+ @Override
+ @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
+ public java.util.List<GuiaResponse> bloquearParaCobro(Integer clienteId) {
+  var bloqueadas=new java.util.ArrayList<Venta>();
+  for(Integer id:ventas.idsPorCliente(clienteId)) {
+   var venta=ventas.lockById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.CONFLICT));
+   if(!venta.getCliente().getId().equals(clienteId)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+   bloqueadas.add(venta);
+  }
+  var resultado=new java.util.ArrayList<GuiaResponse>();
+  // Lotes limitados evitan superar los parametros SQL Server; no una suma por guia.
+  for(int inicio=0;inicio<bloqueadas.size();inicio+=500) {
+   var lote=bloqueadas.subList(inicio,Math.min(inicio+500,bloqueadas.size()));
+   var ids=lote.stream().map(Venta::getId).toList();
+   var importes=importesPorGuias(ids);
+   var pendientes=pendientesPorGuias(ids,importes);
+   for(var venta:lote) {
+    var importe=importes.get(venta.getId());
+    resultado.add(mapper.toResponse(venta,importe.inicial(),importe.vigente(),pendientes.get(venta.getId())));
+   }
+  }
+  return resultado;
+ }
+ private Integer clienteDeGuia(Integer id) {
+  return ventas.clientePorId(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+ }
+ private void bloquearCuentaLectura(Integer clienteId) {
+  clientes.bloquearCuentaLectura(clienteId).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+ }
+ private static void verificarCliente(Venta venta,Integer clienteId) {
+  if(!venta.getCliente().getId().equals(clienteId)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+ }
  private static final java.math.BigDecimal MAXIMO = new java.math.BigDecimal("99999999999999999.99");
  private record Importes(java.math.BigDecimal inicial,java.math.BigDecimal vigente) {}
 
@@ -143,7 +182,10 @@ public class GuiaServiceImpl implements GuiaService {
   return ejecutor.execute(actor.getId(),"CORREGIR_IMPORTE_GUIA",key,
     ComandoCanonico.hash("CORREGIR_IMPORTE_GUIA",id,r.version(),motivo,nuevo.toPlainString()),motivo,operacion->{
 
+    Integer clienteId=clienteDeGuia(id);
+    bloquearCuentaLectura(clienteId);
     var venta=ventas.lockById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+    verificarCliente(venta,clienteId);
     if(actor.getRol()==RolUsuario.VENDEDOR && !actor.getId().equals(venta.getVendedor().getId()))
      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     if(!java.util.Objects.equals(r.version(),venta.getVersion()))
@@ -188,7 +230,10 @@ public class GuiaServiceImpl implements GuiaService {
       r.tieneDocenas(),r.getCantidadDocenas(),r.tieneFecha(),
       r.getFechaEntrega()==null?null:r.getFechaEntrega().toString(),r.tieneObservaciones(),observaciones),motivo,operacion->{
 
+    Integer clienteId=clienteDeGuia(id);
+    bloquearCuentaLectura(clienteId);
     var venta=ventas.lockById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+    verificarCliente(venta,clienteId);
     if(actor.getRol()==RolUsuario.VENDEDOR && !actor.getId().equals(venta.getVendedor().getId()))
      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     if(!java.util.Objects.equals(r.getVersion(),venta.getVersion()))

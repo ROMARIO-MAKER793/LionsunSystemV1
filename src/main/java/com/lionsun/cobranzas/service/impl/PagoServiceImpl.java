@@ -36,7 +36,7 @@ public class PagoServiceImpl implements PagoService {
  private final JsonMapper json=JsonMapper.builder().build();
  @Override public String registrar(String key,RegistrarCobranzaRequest r) {
   LocalDate hoy=LocalDate.now(clock.withZone(ZoneId.of("America/Lima")));
-  if(r==null || r.clienteId()==null || r.clienteId()<=0 || r.guiaId()==null || r.guiaId()<=0 ||
+  if(r==null || r.clienteId()==null || r.clienteId()<=0 || (r.esFifo()?r.guiaId()!=null:(r.guiaId()==null || r.guiaId()<=0)) ||
      r.monto()==null || r.monto().signum()<=0 || r.monto().compareTo(new BigDecimal("99999999999999999.99"))>0 ||
      r.metodoPago()==null || r.fechaPago()==null || r.fechaPago().isAfter(hoy) ||
      (r.referencia()!=null && r.referencia().length()>100) || (r.observaciones()!=null && r.observaciones().length()>1000))
@@ -47,10 +47,13 @@ public class PagoServiceImpl implements PagoService {
   String referencia=ComandoCanonico.text(r.referencia()), observaciones=ComandoCanonico.text(r.observaciones());
   var actor=usuarios.findByUsername(SecurityContextHolder.getContext().getAuthentication().getName())
    .filter(u->Boolean.TRUE.equals(u.getActivo())).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+  byte[] huella=r.esFifo()
+   ?ComandoCanonico.hash("REGISTRAR_COBRANZA","FIFO",r.clienteId(),monto.toPlainString(),r.metodoPago().name(),r.fechaPago().toString(),referencia,observaciones)
+   :ComandoCanonico.hash("REGISTRAR_COBRANZA",r.clienteId(),r.guiaId(),monto.toPlainString(),r.metodoPago().name(),r.fechaPago().toString(),referencia,observaciones);
   return ejecutor.execute(actor.getId(),"REGISTRAR_COBRANZA",key,
-   ComandoCanonico.hash("REGISTRAR_COBRANZA",r.clienteId(),r.guiaId(),monto.toPlainString(),r.metodoPago().name(),
-     r.fechaPago().toString(),referencia,observaciones),null,op->{
-    var cliente=clientes.lockById(r.clienteId()).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+   huella,null,op->{
+    var cliente=clientes.bloquearCuentaCobro(r.clienteId()).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+    if(r.esFifo()) return registrarFifo(r,monto,hoy,referencia,observaciones,actor,cliente,op);
     var venta=ventas.lockById(r.guiaId()).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     if(!venta.getCliente().getId().equals(cliente.getId())) throw new ResponseStatusException(HttpStatus.CONFLICT);
     if(venta.getFechaEntrega().isAfter(hoy)) throw new ResponseStatusException(HttpStatus.CONFLICT);
@@ -58,17 +61,56 @@ public class PagoServiceImpl implements PagoService {
     if(monto.compareTo(antes.saldoPendiente())>0) throw new ResponseStatusException(HttpStatus.CONFLICT);
     // Lock exclusivo antes de insertar hijos: conserva la coherencia de los lectores F3.
     entityManager.lock(venta,LockModeType.PESSIMISTIC_FORCE_INCREMENT);
-    var cobranza=new Cobranza(); cobranza.setCliente(cliente);cobranza.setVendedor(actor);
-    cobranza.setOperacionId(op.getId());cobranza.setObservaciones(observaciones);cobranzas.saveAndFlush(cobranza);
-    var pago=new Pago();pago.setCobranza(cobranza);pago.setPosicion(1);pago.setCodigoUnico("PAGO-"+op.getId()+"-1");
-    pago.setMonto(monto);pago.setMetodo(r.metodoPago());pago.setFechaPago(r.fechaPago());pago.setReferencia(referencia);pagos.saveAndFlush(pago);
+    var pago=crearPago(r,monto,referencia,observaciones,actor,cliente,op);
     var aplicacion=new AplicacionPago();aplicacion.setPago(pago);aplicacion.setVenta(venta);aplicacion.setOperacionId(op.getId());
     aplicacion.setSecuencia(1);aplicacion.setMontoAplicado(monto);aplicacion.setFechaAplicacion(hoy);aplicaciones.saveAndFlush(aplicacion);
-    var recibo=new ReciboCobranzaResponse(1,op.getId(),cobranza.getId(),pago.getId(),aplicacion.getId(),pago.getCodigoUnico(),
+    var recibo=new ReciboCobranzaResponse(1,op.getId(),pago.getCobranza().getId(),pago.getId(),aplicacion.getId(),pago.getCodigoUnico(),
       monto,pago.getMetodo(),pago.getFechaPago(),hoy,monto,antes.saldoPendiente().subtract(monto));
     var cambio=new HistorialCambio();cambio.setOperacionId(op.getId());cambio.setPagoId(pago.getId());
     cambio.setDespues(json.writeValueAsString(recibo));historial.saveAndFlush(cambio);
     return json.writeValueAsString(recibo);
    });
  }
-}
+ private record Distribucion(com.lionsun.guias.dto.GuiaResponse guia,BigDecimal monto) {}
+ private String registrarFifo(RegistrarCobranzaRequest r,BigDecimal monto,LocalDate hoy,String referencia,String observaciones,
+     com.lionsun.identidad.entity.Usuario actor,com.lionsun.clientes.entity.Cliente cliente,com.lionsun.operaciones.entity.Operacion op) {
+  var pendientes=guias.bloquearParaCobro(cliente.getId()).stream()
+    .filter(g->g.saldoPendiente().signum()>0)
+    .sorted(java.util.Comparator.comparing(com.lionsun.guias.dto.GuiaResponse::fechaEntrega)
+      .thenComparing(com.lionsun.guias.dto.GuiaResponse::id)).toList();
+  var distribucion=new java.util.ArrayList<Distribucion>();
+  BigDecimal restante=monto;
+  for(var guia:pendientes) {
+   if(restante.signum()==0) break;
+   if(guia.fechaEntrega().isAfter(hoy)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+   BigDecimal aplicado=restante.min(guia.saldoPendiente());
+   distribucion.add(new Distribucion(guia,aplicado));restante=restante.subtract(aplicado);
+  }
+  if(restante.signum()!=0) throw new ResponseStatusException(HttpStatus.CONFLICT);
+  // Adquirir TODOS los locks exclusivos antes de insertar hijos. Los lectores
+  // pueden terminar sus sumas mientras el escritor espera, como en F3/F4.1.
+  distribucion.stream().map(d->d.guia().id()).sorted().forEach(id->
+    entityManager.lock(entityManager.getReference(com.lionsun.guias.entity.Venta.class,id),LockModeType.PESSIMISTIC_FORCE_INCREMENT));
+  var pago=crearPago(r,monto,referencia,observaciones,actor,cliente,op);
+  var detalle=new java.util.ArrayList<ReciboCobranzaFifoResponse.Aplicacion>();
+  for(var destino:distribucion) {
+   var aplicacion=new AplicacionPago();aplicacion.setPago(pago);
+   aplicacion.setVenta(entityManager.getReference(com.lionsun.guias.entity.Venta.class,destino.guia().id()));
+   aplicacion.setOperacionId(op.getId());aplicacion.setSecuencia(detalle.size()+1);
+   aplicacion.setMontoAplicado(destino.monto());aplicacion.setFechaAplicacion(hoy);aplicaciones.saveAndFlush(aplicacion);
+   detalle.add(new ReciboCobranzaFifoResponse.Aplicacion(aplicacion.getId(),destino.guia().id(),destino.monto(),destino.guia().saldoPendiente().subtract(destino.monto())));
+  }
+  var recibo=new ReciboCobranzaFifoResponse(2,op.getId(),pago.getCobranza().getId(),pago.getId(),pago.getCodigoUnico(),
+      monto,pago.getMetodo(),pago.getFechaPago(),hoy,java.util.List.copyOf(detalle));
+  var cambio=new HistorialCambio();cambio.setOperacionId(op.getId());cambio.setPagoId(pago.getId());
+  cambio.setDespues(json.writeValueAsString(recibo));historial.saveAndFlush(cambio);
+  return json.writeValueAsString(recibo);
+ }
+ private Pago crearPago(RegistrarCobranzaRequest r,BigDecimal monto,String referencia,String observaciones,
+     com.lionsun.identidad.entity.Usuario actor,com.lionsun.clientes.entity.Cliente cliente,com.lionsun.operaciones.entity.Operacion op) {
+  var cobranza=new Cobranza();cobranza.setCliente(cliente);cobranza.setVendedor(actor);
+  cobranza.setOperacionId(op.getId());cobranza.setObservaciones(observaciones);cobranzas.saveAndFlush(cobranza);
+  var pago=new Pago();pago.setCobranza(cobranza);pago.setPosicion(1);pago.setCodigoUnico("PAGO-"+op.getId()+"-1");
+  pago.setMonto(monto);pago.setMetodo(r.metodoPago());pago.setFechaPago(r.fechaPago());pago.setReferencia(referencia);
+  return pagos.saveAndFlush(pago);
+ }}

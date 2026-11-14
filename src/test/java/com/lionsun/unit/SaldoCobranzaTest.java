@@ -22,8 +22,8 @@ class SaldoCobranzaTest {
  @Test void descuentaAplicacionesSinConfundirDeudaYSaldo() {
   var ventas=mock(VentaRepository.class);var ajustes=mock(AjusteRepository.class);
   var aplicaciones=mock(AplicacionPagoRepository.class);var mapper=mock(GuiaMapper.class);
-  var service=new GuiaServiceImpl(ventas,ajustes,null,null,null,null,mapper,null,aplicaciones);
-  var venta=new Venta();venta.setId(1);when(ventas.findById(1)).thenReturn(Optional.of(venta));
+  var clientes=mock(com.lionsun.clientes.repository.ClienteRepository.class); var service=new GuiaServiceImpl(ventas,ajustes,clientes,null,null,null,mapper,null,aplicaciones);
+  var titular=new com.lionsun.clientes.entity.Cliente();titular.setId(10);when(clientes.bloquearCuentaLectura(10)).thenReturn(Optional.of(titular));when(ventas.clientePorId(1)).thenReturn(Optional.of(10));var venta=new Venta();venta.setId(1);venta.setCliente(titular);when(ventas.findById(1)).thenReturn(Optional.of(venta));
   var inicial=mock(AjusteRepository.Movimiento.class);when(inicial.getVentaId()).thenReturn(1);
   when(inicial.getTipo()).thenReturn(TipoAjuste.INICIAL);when(inicial.getMonto()).thenReturn(new BigDecimal("100.00"));
   when(ajustes.movimientosPorVentas(List.of(1))).thenReturn(List.of(inicial));
@@ -37,8 +37,8 @@ class SaldoCobranzaTest {
  @Test void antecedenteHistoricoBloqueaSinConsultarAplicadoNeto() {
   var ventas=mock(VentaRepository.class);var aplicaciones=mock(AplicacionPagoRepository.class);
   var usuarios=mock(UsuarioRepository.class);var ejecutor=mock(EjecutorOperacion.class);
-  var service=new GuiaServiceImpl(ventas,null,null,usuarios,null,ejecutor,null,null,aplicaciones);
-  var venta=new Venta();venta.setId(1);when(ventas.lockById(1)).thenReturn(Optional.of(venta));
+  var clientes=mock(com.lionsun.clientes.repository.ClienteRepository.class); var service=new GuiaServiceImpl(ventas,null,clientes,usuarios,null,ejecutor,null,null,aplicaciones);
+  var titular=new com.lionsun.clientes.entity.Cliente();titular.setId(10);when(clientes.bloquearCuentaLectura(10)).thenReturn(Optional.of(titular));when(ventas.clientePorId(1)).thenReturn(Optional.of(10));var venta=new Venta();venta.setId(1);venta.setCliente(titular);when(ventas.lockById(1)).thenReturn(Optional.of(venta));
   when(aplicaciones.existsByVentaId(1)).thenReturn(true);
   when(ejecutor.execute(any(),any(),any(),any(),any(),any())).thenAnswer(inv-> {
    Function<Operacion,String> effects=inv.getArgument(5);return effects.apply(new Operacion());

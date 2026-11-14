@@ -1,0 +1,1 @@
+package com.lionsun.cobranzas.dto; public enum ModoDistribucion { GUIA, FIFO }

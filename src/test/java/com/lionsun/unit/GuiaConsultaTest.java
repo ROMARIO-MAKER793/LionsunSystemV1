@@ -11,10 +11,17 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class GuiaConsultaTest {
+ private final com.lionsun.clientes.repository.ClienteRepository clientes=mock(com.lionsun.clientes.repository.ClienteRepository.class);
+ @org.junit.jupiter.api.BeforeEach void cuenta() {
+  var cliente=new com.lionsun.clientes.entity.Cliente();cliente.setId(10);
+  when(clientes.bloquearCuentaLectura(10)).thenReturn(Optional.of(cliente));
+  when(ventas.clientePorId(1)).thenReturn(Optional.of(10));
+  when(ventas.clientePorNumero("000123")).thenReturn(Optional.of(10));
+ }
  private final VentaRepository ventas=mock(VentaRepository.class);
  private final AjusteRepository ajustes=mock(AjusteRepository.class);
  private final GuiaMapper mapper=mock(GuiaMapper.class);
- private final GuiaServiceImpl service=new GuiaServiceImpl(ventas,ajustes,null,null,null,null,mapper,null,mock(com.lionsun.cobranzas.repository.AplicacionPagoRepository.class));
+ private final GuiaServiceImpl service=new GuiaServiceImpl(ventas,ajustes,clientes,null,null,null,mapper,null,mock(com.lionsun.cobranzas.repository.AplicacionPagoRepository.class));
  private AjusteRepository.Movimiento movimiento(BigDecimal monto) {
   var row=mock(AjusteRepository.Movimiento.class);when(row.getVentaId()).thenReturn(1);
   when(row.getTipo()).thenReturn(TipoAjuste.INICIAL);when(row.getMonto()).thenReturn(monto);return row;
@@ -24,7 +31,7 @@ class GuiaConsultaTest {
    assertEquals(400,assertThrows(ResponseStatusException.class,()->service.buscarPorNumero(numero)).getStatusCode().value());
   verifyNoInteractions(ventas,ajustes,mapper);
  }
- @Test void inexistenciaEs404() {
+ @Test void inexistenciaEs404() { when(ventas.clientePorId(1)).thenReturn(Optional.empty());when(ventas.clientePorNumero("000123")).thenReturn(Optional.empty());
   when(ventas.findById(1)).thenReturn(Optional.empty());
   when(ventas.findByNumeroGuia("000123")).thenReturn(Optional.empty());
   assertEquals(404,assertThrows(ResponseStatusException.class,()->service.obtener(1)).getStatusCode().value());
@@ -32,7 +39,7 @@ class GuiaConsultaTest {
   verifyNoInteractions(ajustes,mapper);
  }
  @Test void inicialAusenteODuplicadoEs500SinDetalles() {
-  var venta=new Venta();venta.setId(1);
+  var venta=new Venta();venta.setId(1);var titular=new com.lionsun.clientes.entity.Cliente();titular.setId(10);venta.setCliente(titular);
   when(ventas.findById(1)).thenReturn(Optional.of(venta));
   for(var importes:List.of(List.<BigDecimal>of(),List.of(BigDecimal.ONE,BigDecimal.TEN))) {
    var rows=importes.stream().map(this::movimiento).toList();
@@ -43,7 +50,7 @@ class GuiaConsultaTest {
   verifyNoInteractions(mapper);
  }
  @Test void importeProvieneDelInicialPorAmbasRutas() {
-  var venta=new Venta();venta.setId(1);
+  var venta=new Venta();venta.setId(1);var titular=new com.lionsun.clientes.entity.Cliente();titular.setId(10);venta.setCliente(titular);
   when(ventas.findById(1)).thenReturn(Optional.of(venta));
   when(ventas.findByNumeroGuia("000123")).thenReturn(Optional.of(venta));
   var importe=new BigDecimal("123.45");

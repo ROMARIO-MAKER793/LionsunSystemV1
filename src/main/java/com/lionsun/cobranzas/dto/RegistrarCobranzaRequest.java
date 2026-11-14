@@ -4,5 +4,11 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import jakarta.validation.constraints.*;
 public record RegistrarCobranzaRequest(@NotNull @Positive Integer clienteId,
- @NotNull @Positive Integer guiaId, @NotNull BigDecimal monto, @NotNull MetodoPago metodoPago,
- @NotNull LocalDate fechaPago, @Size(max=100) String referencia, @Size(max=1000) String observaciones) {}
+ @Positive Integer guiaId, @NotNull BigDecimal monto, @NotNull MetodoPago metodoPago,
+ @NotNull LocalDate fechaPago, @Size(max=100) String referencia, @Size(max=1000) String observaciones, ModoDistribucion modoDistribucion) {
+ public RegistrarCobranzaRequest(Integer clienteId,Integer guiaId,BigDecimal monto,MetodoPago metodoPago,
+     LocalDate fechaPago,String referencia,String observaciones) {
+  this(clienteId,guiaId,monto,metodoPago,fechaPago,referencia,observaciones,null);
+ }
+ public boolean esFifo() {return modoDistribucion==ModoDistribucion.FIFO;}
+}

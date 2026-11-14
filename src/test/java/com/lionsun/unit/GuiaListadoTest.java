@@ -24,13 +24,13 @@ class GuiaListadoTest {
  }
  @Test void clienteInexistenteYVacio() {
   assertEquals(404,assertThrows(ResponseStatusException.class,()->service.listarPorCliente(1,0,20)).getStatusCode().value());
-  when(clientes.existsById(1)).thenReturn(true);
+  when(clientes.bloquearCuentaLectura(1)).thenReturn(Optional.of(new com.lionsun.clientes.entity.Cliente()));
   when(ventas.findByClienteId(eq(1),any())).thenReturn(new SliceImpl<>(List.of()));
   assertTrue(service.listarPorCliente(1,0,20).content().isEmpty());
   verifyNoInteractions(ajustes);
  }
  @Test void inicialAusenteODuplicado() {
-  when(clientes.existsById(1)).thenReturn(true);
+  when(clientes.bloquearCuentaLectura(1)).thenReturn(Optional.of(new com.lionsun.clientes.entity.Cliente()));
   var venta=new Venta();venta.setId(8);
   when(ventas.findByClienteId(eq(1),any())).thenReturn(new SliceImpl<>(List.of(venta)));
   var inicial=mock(AjusteRepository.Movimiento.class);
@@ -42,7 +42,7 @@ class GuiaListadoTest {
   }
  }
  @Test void consultaInicialEnBloqueYOrdenEstable() {
-  when(clientes.existsById(1)).thenReturn(true);
+  when(clientes.bloquearCuentaLectura(1)).thenReturn(Optional.of(new com.lionsun.clientes.entity.Cliente()));
   var a=new Venta();a.setId(8);var b=new Venta();b.setId(7);
   var pageable=PageRequest.of(0,20,Sort.by(Sort.Order.desc("fechaEntrega"),Sort.Order.desc("id")));
   when(ventas.findByClienteId(1,pageable)).thenReturn(new SliceImpl<>(List.of(a,b),pageable,true));

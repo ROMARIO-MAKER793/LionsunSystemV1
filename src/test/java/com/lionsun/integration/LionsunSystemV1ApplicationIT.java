@@ -797,6 +797,9 @@ class LionsunSystemV1ApplicationIT {
                         while(rs.next()) {for(int n=1;n<=8;n++)snapshot.append(rs.getString(n)).append(" | ");snapshot.append("\n");}
                         Files.writeString(Path.of("target/f41-sql-waits.txt"),snapshot.toString(),StandardOpenOption.CREATE,StandardOpenOption.APPEND);
                     }
+                } catch(SQLException diagnosticFailure) {
+                    // El diagnostico no sustituye el resultado HTTP ni sus assertions.
+                    Files.writeString(Path.of("target/f41-sql-waits.txt"),"\nDiagnostico SQL fallido; SQLState="+diagnosticFailure.getSQLState()+"\n",StandardOpenOption.CREATE,StandardOpenOption.APPEND);
                 }
             }
         }
@@ -1210,4 +1213,148 @@ class LionsunSystemV1ApplicationIT {
             var vista=getJsonGuia("/api/guias/"+id);
             assertEquals(modo+1,vista.get("version").asInt());assertEquals(100-(modo+1)*10,vista.get("saldoPendiente").asInt());
         }
+    }    private String fifo(int cliente,String monto) {
+        return "{\"clienteId\":"+cliente+",\"monto\":"+monto+",\"modoDistribucion\":\"FIFO\",\"metodoPago\":\"EFECTIVO\",\"fechaPago\":\"2026-01-02\"}";
+    }
+    @Test @Order(29) void fifoDistribuyeYRevierteAtomicamente() throws Exception {
+        int cliente=crearClienteBusqueda("FIFO orden",null,"fifo-cliente");
+        int nueva=guiaCobro(cliente,"830001"), antigua=guiaCobro(cliente,"830002"), empate=guiaCobro(cliente,"830003");
+        assertEquals(200,customer("PATCH","/api/guias/"+nueva,"{\"version\":0,\"motivo\":\"Fecha entrega\",\"fechaEntrega\":\"2026-02-01\"}","seller.test","fifo-fecha",true).statusCode());
+        ejecutarSql("UPDATE dbo.cliente SET activo=0 WHERE id="+cliente);
+        // Fallar en la segunda aplicacion debe deshacer tambien la primera y todas las versiones.
+        var tablas=List.of("operacion","cobranza","pago","aplicacion_pago","historial_cambio");
+        for(String fallo:List.of("aplicacion_pago","historial_cambio","operacion")) {
+            var counts=new ArrayList<Integer>();for(String t:tablas)counts.add(scalar("SELECT COUNT(*) FROM dbo."+t));
+            var versiones=List.of(getJsonGuia("/api/guias/"+nueva),getJsonGuia("/api/guias/"+antigua),getJsonGuia("/api/guias/"+empate));
+            String check=switch(fallo){case "aplicacion_pago"->"venta_id<>"+empate;case "historial_cambio"->"pago_id IS NULL";default->"tipo<>'REGISTRAR_COBRANZA' OR recibo_json='{}'";};
+            ejecutarSql("ALTER TABLE dbo."+fallo+" WITH NOCHECK ADD CONSTRAINT ck_fifo_failure CHECK("+check+")");
+            try {
+                assertEquals(500,customer("POST","/api/cobranzas",fifo(cliente,"250"),"seller.test","fifo-retry-"+fallo,true).statusCode());
+                for(int n=0;n<tablas.size();n++)assertEquals(counts.get(n),scalar("SELECT COUNT(*) FROM dbo."+tablas.get(n)));
+                assertEquals(versiones,List.of(getJsonGuia("/api/guias/"+nueva),getJsonGuia("/api/guias/"+antigua),getJsonGuia("/api/guias/"+empate)));
+            } finally {ejecutarSql("ALTER TABLE dbo."+fallo+" DROP CONSTRAINT ck_fifo_failure");}
+        }
+        assertEquals(409,customer("POST","/api/cobranzas",fifo(cliente,"301"),"seller.test","fifo-over",true).statusCode());
+        assertEquals(400,customer("POST","/api/cobranzas",fifo(cliente,"1").replace("\"modoDistribucion\"","\"guiaId\":"+nueva+",\"modoDistribucion\""),"seller.test","fifo-ambiguous",true).statusCode());
+        var response=customer("POST","/api/cobranzas",fifo(cliente,"250"),"seller.test","fifo-retry-operacion",true);
+        assertEquals(201,response.statusCode(),response.body());
+        var recibo=json.readTree(response.body());var apps=recibo.get("aplicaciones");assertEquals(3,apps.size());
+        assertEquals(List.of(antigua,empate,nueva),java.util.stream.IntStream.range(0,3).map(n->apps.get(n).get("guiaId").asInt()).boxed().toList());
+        assertEquals(List.of(100,100,50),java.util.stream.IntStream.range(0,3).map(n->apps.get(n).get("importeAplicado").asInt()).boxed().toList());
+        int pago=recibo.get("pagoId").asInt();assertEquals(250,scalar("SELECT SUM(monto_aplicado) FROM dbo.aplicacion_pago WHERE pago_id="+pago));
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.pago WHERE id="+pago));
+        assertEquals(0,getJsonGuia("/api/guias/"+antigua).get("saldoPendiente").asInt());
+        assertEquals(50,json.readTree(get("/api/guias?numero=830001","seller.test",password).body()).get("saldoPendiente").asInt());
+        var lista=json.readTree(get("/api/clientes/"+cliente+"/guias","seller.test",password).body()).get("content");
+        assertEquals(50,java.util.stream.IntStream.range(0,lista.size()).map(n->lista.get(n).get("saldoPendiente").asInt()).sum());
+        assertEquals(2,getJsonGuia("/api/guias/"+nueva).get("version").asInt());
+        assertEquals(1,getJsonGuia("/api/guias/"+antigua).get("version").asInt());
+        assertEquals(409,customer("PATCH","/api/guias/"+antigua+"/importe",importeRequest(1,"110"),"admin.test","fifo-history",true).statusCode());
+        var ultimo=customer("POST","/api/cobranzas",fifo(cliente,"50"),"admin.test","fifo-resto",true);
+        assertEquals(201,ultimo.statusCode());assertEquals(1,json.readTree(ultimo.body()).get("aplicaciones").size());
+        assertEquals(nueva,json.readTree(ultimo.body()).get("aplicaciones").get(0).get("guiaId").asInt());
+        assertEquals(response.body(),customer("POST","/api/cobranzas",fifo(cliente,"250.0"),"seller.test","fifo-retry-operacion",true).body());
+        assertEquals(409,customer("POST","/api/cobranzas",fifo(cliente,"249"),"seller.test","fifo-retry-operacion",true).statusCode());
+        assertEquals(409,customer("POST","/api/cobranzas",fifo(cliente,"1"),"seller.test","fifo-sin-saldo",true).statusCode());
+        int vacio=crearClienteBusqueda("FIFO vacio",null,"fifo-vacio");
+        assertEquals(409,customer("POST","/api/cobranzas",fifo(vacio,"1"),"seller.test","fifo-vacio-pago",true).statusCode());
+    }
+    @Test @Order(30) void fifoConcurrencia() throws Exception {
+        int cliente=crearClienteBusqueda("FIFO carreras",null,"fifo-race-cliente");
+        int a=guiaCobro(cliente,"830010"),b=guiaCobro(cliente,"830011");
+        var one=customerRequest("POST","/api/cobranzas",fifo(cliente,"150"),"seller.test","fifo-race-a",true);
+        var two=customerRequest("POST","/api/cobranzas",fifo(cliente,"150"),"admin.test","fifo-race-b",true);
+        var race=competing(one,two,"SELECT id FROM dbo.cliente WITH (UPDLOCK,HOLDLOCK) WHERE id="+cliente);
+        assertEquals(List.of(201,409),race.stream().map(HttpResponse::statusCode).sorted().toList());
+        assertEquals(0,getJsonGuia("/api/guias/"+a).get("saldoPendiente").asInt());assertEquals(50,getJsonGuia("/api/guias/"+b).get("saldoPendiente").asInt());
+        // Un segundo pago suficiente debe recalcular y omitir la primera guia ya liquidada.
+        one=customerRequest("POST","/api/cobranzas",fifo(cliente,"30"),"seller.test","fifo-race-c",true);
+        two=customerRequest("POST","/api/cobranzas",fifo(cliente,"20"),"admin.test","fifo-race-d",true);
+        race=competing(one,two,"SELECT id FROM dbo.cliente WITH (UPDLOCK,HOLDLOCK) WHERE id="+cliente);
+        assertEquals(List.of(201,201),race.stream().map(HttpResponse::statusCode).toList());
+        for(var respuesta:race){var apps=json.readTree(respuesta.body()).get("aplicaciones");assertEquals(1,apps.size());assertEquals(b,apps.get(0).get("guiaId").asInt());}
+        int otro=crearClienteBusqueda("FIFO correccion",null,"fifo-corr-cliente");
+        int x=guiaCobro(otro,"830012"),y=guiaCobro(otro,"830013");
+        one=customerRequest("POST","/api/cobranzas",fifo(otro,"150"),"seller.test","fifo-corr-pago",true);
+        two=customerRequest("PATCH","/api/guias/"+x+"/importe",importeRequest(0,"20"),"admin.test","fifo-corr-importe",true);
+        race=competing(one,two,"SELECT id FROM dbo.venta WITH (UPDLOCK,HOLDLOCK) WHERE id="+x);
+        if(race.get(0).statusCode()==201)assertEquals(409,race.get(1).statusCode());
+        else {assertEquals(409,race.get(0).statusCode());assertEquals(200,race.get(1).statusCode());}
+        assertTrue(getJsonGuia("/api/guias/"+x).get("saldoPendiente").asInt()>=0);assertTrue(getJsonGuia("/api/guias/"+y).get("saldoPendiente").asInt()>=0);
+    }    @Test @Order(31) void fifoContraCorreccionFecha() throws Exception {
+        int cliente=crearClienteBusqueda("FIFO fecha carrera",null,"fifo-fecha-cliente");
+        int a=guiaCobro(cliente,"830020"),b=guiaCobro(cliente,"830021");
+        var one=customerRequest("POST","/api/cobranzas",fifo(cliente,"100"),"seller.test","fifo-fecha-pago",true);
+        var two=customerRequest("PATCH","/api/guias/"+a,"{\"version\":0,\"motivo\":\"Nueva entrega\",\"fechaEntrega\":\"2026-03-01\"}","admin.test","fifo-fecha-corr",true);
+        var race=competing(one,two,"SELECT id FROM dbo.venta WITH (UPDLOCK,HOLDLOCK) WHERE id="+a);
+        assertEquals(201,race.get(0).statusCode(),race.get(0).body());
+        int aplicada=json.readTree(race.get(0).body()).get("aplicaciones").get(0).get("guiaId").asInt();
+        if(race.get(1).statusCode()==200)assertEquals(b,aplicada);
+        else {assertEquals(409,race.get(1).statusCode());assertEquals(a,aplicada);}
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.aplicacion_pago WHERE venta_id IN ("+a+","+b+")"));
+    }    private void esperarBloqueo(int spid,java.util.concurrent.CompletableFuture<?> future) throws Exception {
+        long limite=System.nanoTime()+java.time.Duration.ofSeconds(10).toNanos();
+        while(System.nanoTime()<limite && !future.isDone()) {
+            if(scalar("SELECT COUNT(*) FROM sys.dm_exec_requests WHERE blocking_session_id="+spid+" AND wait_type LIKE 'LCK%'")>0)return;
+            Thread.sleep(50);
+        }
+        fail("No se observo bloqueo SQL contra sesion "+spid);
+    }
+    @Test @Order(32) void puertaCuentaEvitaCicloParcial() throws Exception {
+        var clientes=context.getBean(com.lionsun.clientes.repository.ClienteRepository.class);
+        var ventas=context.getBean(com.lionsun.guias.repository.VentaRepository.class);
+        var guias=context.getBean(com.lionsun.guias.service.GuiaService.class);
+        var jdbc=context.getBean(org.springframework.jdbc.core.JdbcTemplate.class);
+        var tx=new org.springframework.transaction.support.TransactionTemplate(context.getBean(org.springframework.transaction.PlatformTransactionManager.class));tx.setReadOnly(true);
+        for(int modo=0;modo<3;modo++) {
+            int cliente=crearClienteBusqueda("Puerta lector "+modo,null,"gate-client-"+modo);
+            String numero=String.format("%06d",840000+modo*2);
+            int a=guiaCobro(cliente,numero),b=guiaCobro(cliente,String.format("%06d",840001+modo*2));
+            var request=customerRequest("POST","/api/cobranzas",fifo(cliente,"150"),"seller.test","gate-fifo-"+modo,true);
+            final int lectura=modo;
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("seller.test","unused",org.springframework.security.core.authority.AuthorityUtils.createAuthorityList("ROLE_VENDEDOR")));
+            java.util.concurrent.CompletableFuture<HttpResponse<String>> writer;
+            try {
+                writer=tx.execute(status->{
+                    clientes.bloquearCuentaLectura(cliente).orElseThrow();
+                    // Intercalacion parcial: el lector YA retiene B y aun debe leer A.
+                    ventas.findById(b).orElseThrow();
+                    int spid=jdbc.queryForObject("SELECT @@SPID",Integer.class);
+                    var future=client.sendAsync(request,HttpResponse.BodyHandlers.ofString());
+                    try {esperarBloqueo(spid,future);}catch(Exception e){throw new RuntimeException(e);}
+                    var vista=switch(lectura) {
+                        case 0 -> guias.obtener(a);
+                        case 1 -> guias.buscarPorNumero(numero);
+                        default -> guias.listarPorCliente(cliente,0,20).content().stream().filter(g->g.id().equals(a)).findFirst().orElseThrow();
+                    };
+                    assertEquals(100,vista.saldoPendiente().intValueExact());assertEquals(0,vista.version());
+                    assertFalse(future.isDone());return future;
+                });
+            } finally {org.springframework.security.core.context.SecurityContextHolder.clearContext();}
+            var pagado=writer.get(20,java.util.concurrent.TimeUnit.SECONDS);assertEquals(201,pagado.statusCode(),pagado.body());
+            assertEquals(0,getJsonGuia("/api/guias/"+a).get("saldoPendiente").asInt());assertEquals(50,getJsonGuia("/api/guias/"+b).get("saldoPendiente").asInt());
+            // Inversa: escritor con puerta X y solo A exclusivo; lectores no pueden retener B.
+            for(String ruta:List.of("/api/guias/"+a,"/api/guias?numero="+numero,"/api/clientes/"+cliente+"/guias")) {
+                try(var c=connection();var st=c.createStatement()) {
+                    c.setAutoCommit(false);st.execute("SELECT id FROM dbo.cliente WITH (XLOCK,HOLDLOCK,ROWLOCK) WHERE id="+cliente);
+                    st.execute("UPDATE dbo.venta SET version=version+1 WHERE id="+a);
+                    int spid;try(var rs=st.executeQuery("SELECT @@SPID")){rs.next();spid=rs.getInt(1);}
+                    var read=client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).header("Authorization",basic("seller.test",password)).GET().build(),HttpResponse.BodyHandlers.ofString());
+                    try {esperarBloqueo(spid,read);st.execute("SELECT id FROM dbo.venta WITH (XLOCK,HOLDLOCK,ROWLOCK) WHERE id="+b);}
+                    finally {c.rollback();}
+                    var response=read.get(20,java.util.concurrent.TimeUnit.SECONDS);assertEquals(200,response.statusCode(),response.body());
+                    var vista=json.readTree(response.body());if(ruta.contains("clientes"))vista=vista.get("content").get(1);
+                    assertEquals(a,vista.get("id").asInt());assertEquals(1,vista.get("version").asInt());assertEquals(0,vista.get("saldoPendiente").asInt());
+                }
+            }
+        }
+    }
+    @Test @Order(33) void pagoDirectoYFifoCompartenPuerta() throws Exception {
+        int cliente=crearClienteBusqueda("Puerta mixto",null,"gate-mixed-client");
+        int a=guiaCobro(cliente,"840010"),b=guiaCobro(cliente,"840011");
+        var one=customerRequest("POST","/api/cobranzas",cobro(cliente,a,"70"),"seller.test","gate-direct",true);
+        var two=customerRequest("POST","/api/cobranzas",fifo(cliente,"150"),"admin.test","gate-mixed-fifo",true);
+        var race=competing(one,two,"SELECT id FROM dbo.cliente WITH (XLOCK,HOLDLOCK) WHERE id="+cliente);
+        assertEquals(List.of(201,409),race.stream().map(HttpResponse::statusCode).sorted().toList());
+        assertTrue(getJsonGuia("/api/guias/"+a).get("saldoPendiente").asInt()>=0);assertTrue(getJsonGuia("/api/guias/"+b).get("saldoPendiente").asInt()>=0);
     }}
