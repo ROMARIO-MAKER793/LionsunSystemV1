@@ -23,7 +23,7 @@ import org.springframework.context.annotation.Import;
         com.lionsun.guias.controller.ManejadorErroresGuia.class,
         com.lionsun.guias.service.impl.GuiaServiceImpl.class,
         com.lionsun.guias.mapper.GuiaMapper.class,
-        com.lionsun.cobranzas.controller.CobranzaController.class, com.lionsun.cobranzas.controller.ManejadorErroresCobranza.class, com.lionsun.cobranzas.service.impl.PagoServiceImpl.class})
+        com.lionsun.cobranzas.controller.CobranzaController.class, com.lionsun.cobranzas.controller.ManejadorErroresCobranza.class, com.lionsun.cobranzas.service.impl.PagoServiceImpl.class, com.lionsun.cobranzas.service.impl.CobranzaConsultaServiceImpl.class})
 public class LionsunSystemV1Application {
 
 	public static void main(String[] args) {

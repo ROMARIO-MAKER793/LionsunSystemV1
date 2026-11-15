@@ -1423,4 +1423,73 @@ class LionsunSystemV1ApplicationIT {
             else if(race.get(0).statusCode()==201)assertEquals(409,race.get(1).statusCode());else {assertEquals(409,race.get(0).statusCode());assertEquals(200,race.get(1).statusCode());}
             assertTrue(getJsonGuia("/api/guias/"+a).get("saldoPendiente").asInt()>=0);assertTrue(getJsonGuia("/api/guias/"+b).get("saldoPendiente").asInt()>=0);
         }
+    }    @Test @Order(37) void historialCobranzasContratoYLotes() throws Exception {
+        int cliente=crearClienteBusqueda("Historial",null,"hist-client");String ruta="/api/clientes/"+cliente+"/cobranzas";
+        assertEquals(0,json.readTree(get(ruta,"seller.test",password).body()).get("content").size());
+        assertEquals(404,get("/api/clientes/2147483647/cobranzas","seller.test",password).statusCode());
+        assertEquals(404,get("/api/cobranzas/2147483647","seller.test",password).statusCode());
+        for(String q:List.of("?page=-1","?size=0","?size=101","?page=x"))assertEquals(400,get(ruta+q,"seller.test",password).statusCode());
+        assertEquals(401,get(ruta,null,null).statusCode());assertEquals(401,get(ruta,"inactive.test",password).statusCode());
+        int a=guiaCobro(cliente,"860001"),b=guiaCobro(cliente,"860002");
+        var directo=customer("POST","/api/cobranzas",cobro(cliente,a,"10"),"seller.test","hist-directo",true);assertEquals(201,directo.statusCode());
+        var automatico=customer("POST","/api/cobranzas",fifo(cliente,"120"),"seller.test","hist-fifo",true);assertEquals(201,automatico.statusCode());
+        var manual=customer("POST","/api/cobranzas",manual(cliente,"10","["+destino(b,"10")+"]"),"admin.test","hist-manual",true);assertEquals(201,manual.statusCode());
+        var recibos=List.of(directo,automatico,manual);var ids=new ArrayList<Integer>();
+        for(var recibo:recibos)ids.add(json.readTree(recibo.body()).get("cobranzaId").asInt());
+        // Fechas tecnicas iguales: desempate por ID; pago efectivo permanece original.
+        for(var recibo:recibos)ejecutarSql("UPDATE dbo.operacion SET registrado_en='2026-11-14T12:00:00' WHERE id="+json.readTree(recibo.body()).get("operacionId").asInt());
+        ejecutarSql("UPDATE dbo.cliente SET activo=0,nombre=N'Nombre actual' WHERE id="+cliente);
+        var pagina=json.readTree(get(ruta+"?size=2","seller.test",password).body());assertTrue(pagina.get("hasNext").asBoolean());
+        assertEquals(ids.get(2).intValue(),pagina.get("content").get(0).get("cobranzaId").asInt());assertEquals(ids.get(1).intValue(),pagina.get("content").get(1).get("cobranzaId").asInt());
+        var segunda=json.readTree(get(ruta+"?size=2&page=1","admin.test",password).body());assertFalse(segunda.get("hasNext").asBoolean());assertEquals(ids.get(0).intValue(),segunda.get("content").get(0).get("cobranzaId").asInt());
+        for(int n=0;n<3;n++) {
+            String path="/api/cobranzas/"+ids.get(n);var response=get(path,"seller.test",password);assertEquals(200,response.statusCode());
+            assertEquals(401,get(path,null,null).statusCode());assertEquals(401,get(path,"inactive.test",password).statusCode());
+            var c=json.readTree(response.body());assertEquals("Nombre actual",c.get("cliente").get("nombre").asText());assertEquals("2026-11-14T12:00:00Z",c.get("registradoEn").asText());
+            var original=json.readTree(recibos.get(n).body());assertEquals(original.get("operacionId"),c.get("operacionId"));assertEquals(original.get("pagoId"),c.get("pago").get("pagoId"));
+            assertEquals("2026-01-02",c.get("pago").get("fechaPago").asText());
+            assertEquals(users().findByUsername(n==2?"admin.test":"seller.test").orElseThrow().getId().intValue(),c.get("responsable").get("id").asInt());
+            var apps=c.get("pago").get("aplicaciones");assertEquals(n==1?2:1,apps.size());int sum=0;var unicos=new HashSet<Integer>();
+            for(var app:apps){sum+=app.get("importeAplicado").asInt();assertTrue(unicos.add(app.get("aplicacionId").asInt()));assertEquals(c.get("operacionId"),app.get("operacionId"));assertTrue(app.get("numeroGuia").asText().startsWith("86000"));}
+            assertEquals(c.get("pago").get("monto").asInt(),sum);
+            for(String sensible:List.of("password","huella","clave_idempotencia","recibo_json","saldoPendiente"))assertFalse(response.body().contains(sensible));
+        }
+        // Orden principal por instante, incluso con ID anterior.
+        ejecutarSql("UPDATE dbo.operacion SET registrado_en='2026-11-15T12:00:00' WHERE id="+json.readTree(directo.body()).get("operacionId").asInt());
+        assertEquals(ids.getFirst().intValue(),json.readTree(get(ruta+"?size=1","seller.test",password).body()).get("content").get(0).get("cobranzaId").asInt());
+        var stats=context.getBean(EntityManagerFactory.class).unwrap(org.hibernate.SessionFactory.class).getStatistics();stats.setStatisticsEnabled(true);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("seller.test","unused",org.springframework.security.core.authority.AuthorityUtils.createAuthorityList("ROLE_VENDEDOR")));
+        try {
+            var service=context.getBean(com.lionsun.cobranzas.service.CobranzaConsultaService.class);
+            for(int size:List.of(1,3)){stats.clear();assertEquals(size,service.listar(cliente,0,size).content().size());assertEquals(4,stats.getQueryExecutionCount());}
+            stats.clear();service.obtener(ids.get(1));assertEquals(5,stats.getQueryExecutionCount());
+        } finally {stats.setStatisticsEnabled(false);org.springframework.security.core.context.SecurityContextHolder.clearContext();}
+        for(var recibo:recibos)try(var conn=connection();var st=conn.createStatement();var rs=st.executeQuery("SELECT recibo_json FROM dbo.operacion WHERE id="+json.readTree(recibo.body()).get("operacionId").asInt())){assertTrue(rs.next());assertEquals(recibo.body(),rs.getString(1));}
+    }
+    @Test @Order(38) void historialEsperaPagoSinLeerParciales() throws Exception {
+        int cliente=crearClienteBusqueda("Historial locks",null,"hist-lock-client");int guia=guiaCobro(cliente,"860010");
+        var pago=customer("POST","/api/cobranzas",cobro(cliente,guia,"20"),"seller.test","hist-lock-pay",true);assertEquals(201,pago.statusCode());int id=json.readTree(pago.body()).get("cobranzaId").asInt();
+        for(String ruta:List.of("/api/clientes/"+cliente+"/cobranzas","/api/cobranzas/"+id)) {
+            String confirmado=get(ruta,"seller.test",password).body();
+            try(var conn=connection();var st=conn.createStatement()) {
+                conn.setAutoCommit(false);st.execute("SELECT id FROM dbo.cliente WITH (XLOCK,HOLDLOCK,ROWLOCK) WHERE id="+cliente);
+                st.execute("UPDATE dbo.pago SET monto=99 WHERE cobranza_id="+id);
+                int spid;try(var rs=st.executeQuery("SELECT @@SPID")){rs.next();spid=rs.getInt(1);}
+                var lectura=client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).header("Authorization",basic("seller.test",password)).GET().build(),HttpResponse.BodyHandlers.ofString());
+                try{esperarBloqueo(spid,lectura);assertFalse(lectura.isDone());}finally{conn.rollback();}
+                var response=lectura.get(20,java.util.concurrent.TimeUnit.SECONDS);assertEquals(200,response.statusCode());assertEquals(confirmado,response.body());
+            }
+        }
+        // Lector retiene puerta S: un pago real espera y confirma despues del historial completo.
+        var tx=new org.springframework.transaction.support.TransactionTemplate(context.getBean(org.springframework.transaction.PlatformTransactionManager.class));tx.setReadOnly(true);
+        var jdbc=context.getBean(org.springframework.jdbc.core.JdbcTemplate.class);
+        var request=customerRequest("POST","/api/cobranzas",cobro(cliente,guia,"10"),"seller.test","hist-lock-next",true);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("seller.test","unused",org.springframework.security.core.authority.AuthorityUtils.createAuthorityList("ROLE_VENDEDOR")));
+        java.util.concurrent.CompletableFuture<HttpResponse<String>> writer;
+        try {writer=tx.execute(status->{
+            context.getBean(com.lionsun.clientes.repository.ClienteRepository.class).bloquearCuentaLectura(cliente).orElseThrow();int spid=jdbc.queryForObject("SELECT @@SPID",Integer.class);
+            var future=client.sendAsync(request,HttpResponse.BodyHandlers.ofString());try{esperarBloqueo(spid,future);}catch(Exception e){throw new RuntimeException(e);}
+            assertEquals(1,context.getBean(com.lionsun.cobranzas.service.CobranzaConsultaService.class).listar(cliente,0,20).content().size());assertFalse(future.isDone());return future;
+        });}finally{org.springframework.security.core.context.SecurityContextHolder.clearContext();}
+        assertEquals(201,writer.get(20,java.util.concurrent.TimeUnit.SECONDS).statusCode());assertEquals(2,json.readTree(get("/api/clientes/"+cliente+"/cobranzas","seller.test",password).body()).get("content").size());
     }}
