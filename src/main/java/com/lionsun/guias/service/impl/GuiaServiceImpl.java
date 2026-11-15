@@ -165,7 +165,7 @@ public class GuiaServiceImpl implements GuiaService {
   importes.forEach((id,m)->pendientes.put(id,m.vigente()));
   for(var total:aplicaciones.totalesPorVentas(ids)) {
    var monto=total.getMonto();
-   if(!pendientes.containsKey(total.getVentaId()) || monto==null || monto.signum()<=0 || monto.stripTrailingZeros().scale()>2)
+   if(!pendientes.containsKey(total.getVentaId()) || monto==null || monto.signum()<0 || monto.stripTrailingZeros().scale()>2)
     throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
    pendientes.compute(total.getVentaId(),(id,saldo)->saldo.subtract(monto));
   }

@@ -18,6 +18,7 @@ public class CobranzaConsultaServiceImpl implements CobranzaConsultaService {
  private final PagoRepository pagos;
  private final AplicacionPagoRepository aplicaciones;
  private final ClienteRepository clientes;
+ private final ReversionPagoRepository reversiones;
  private void puerta(Integer id) {
   clientes.bloquearCuentaLectura(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
  }
@@ -42,14 +43,18 @@ public class CobranzaConsultaServiceImpl implements CobranzaConsultaService {
   if(porCobranza.size()!=ids.size() || ids.stream().anyMatch(id->!porCobranza.containsKey(id) || porCobranza.get(id).size()!=1)) inconsistencia();
   var porPago=aplicaciones.consultarPorPagos(filas.stream().map(PagoRepository.Consulta::getId).toList()).stream()
     .collect(Collectors.groupingBy(AplicacionPagoRepository.Consulta::getPagoId));
+  var porReversion=reversiones.consultarPorPagos(filas.stream().map(PagoRepository.Consulta::getId).toList()).stream()
+    .collect(Collectors.toMap(ReversionPagoRepository.Consulta::getPagoId,r->r));
   return cabeceras.stream().map(c->{
    var p=porCobranza.get(c.getId()).getFirst();
    var originales=porPago.getOrDefault(p.getId(),List.of());
    if(originales.isEmpty()) inconsistencia();
    var detalle=originales.stream().map(a->new AplicacionConsultaResponse(a.getId(),a.getGuiaId(),a.getNumero(),a.getMonto(),a.getFecha(),a.getOperacionId())).toList();
+   var r=porReversion.get(p.getId());
+   var reversion=r==null?null:new PagoConsultaResponse.Reversion(r.getId(),r.getOperacionId(),r.getActorId(),r.getActorNombre(),r.getMotivo(),r.getFecha(),r.getRegistradoEn());
    return new CobranzaConsultaResponse(c.getId(),new CobranzaConsultaResponse.Persona(c.getClienteId(),c.getClienteNombre()),
     new CobranzaConsultaResponse.Persona(c.getResponsableId(),c.getResponsableNombre()),c.getOperacionId(),c.getRegistradoEn(),
-    new PagoConsultaResponse(p.getId(),p.getCodigo(),p.getMonto(),p.getMetodo(),p.getFecha(),detalle));
+    new PagoConsultaResponse(p.getId(),p.getCodigo(),p.getMonto(),p.getMetodo(),p.getFecha(),detalle,r==null?"VIGENTE":"REVERTIDO",reversion));
   }).toList();
  }
  private static void inconsistencia() {throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);}

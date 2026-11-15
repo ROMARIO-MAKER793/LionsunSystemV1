@@ -12,7 +12,7 @@ import static org.mockito.Mockito.*;
 class HistorialCobranzaTest {
  final CobranzaRepository cob=mock(CobranzaRepository.class);final PagoRepository pagos=mock(PagoRepository.class);
  final AplicacionPagoRepository apps=mock(AplicacionPagoRepository.class);final ClienteRepository clientes=mock(ClienteRepository.class);
- final CobranzaConsultaServiceImpl service=new CobranzaConsultaServiceImpl(cob,pagos,apps,clientes);
+ final CobranzaConsultaServiceImpl service=new CobranzaConsultaServiceImpl(cob,pagos,apps,clientes,mock(ReversionPagoRepository.class));
  @Test void invalidosNoConsultan() {
   for(int[] p:new int[][]{{-1,20},{0,0},{0,101}})assertEquals(400,assertThrows(ResponseStatusException.class,()->service.listar(1,p[0],p[1])).getStatusCode().value());
   verifyNoInteractions(cob,pagos,apps,clientes);

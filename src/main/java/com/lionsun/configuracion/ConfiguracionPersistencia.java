@@ -31,6 +31,6 @@ public class ConfiguracionPersistencia {
     PersistenceManagedTypes persistenceManagedTypes() {
         return PersistenceManagedTypes.of(Usuario.class.getName(), Cliente.class.getName(),
                 Operacion.class.getName(), HistorialCambio.class.getName(),
-                com.lionsun.guias.entity.Venta.class.getName(), com.lionsun.guias.entity.Ajuste.class.getName(), com.lionsun.cobranzas.entity.Cobranza.class.getName(), com.lionsun.cobranzas.entity.Pago.class.getName(), com.lionsun.cobranzas.entity.AplicacionPago.class.getName());
+                com.lionsun.guias.entity.Venta.class.getName(), com.lionsun.guias.entity.Ajuste.class.getName(), com.lionsun.cobranzas.entity.Cobranza.class.getName(), com.lionsun.cobranzas.entity.Pago.class.getName(), com.lionsun.cobranzas.entity.AplicacionPago.class.getName(), com.lionsun.cobranzas.entity.ReversionPago.class.getName(), com.lionsun.cobranzas.entity.CompensacionAplicacion.class.getName());
     }
 }
