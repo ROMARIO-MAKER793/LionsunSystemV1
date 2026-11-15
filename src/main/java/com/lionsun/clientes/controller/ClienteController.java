@@ -17,11 +17,16 @@ import org.springframework.web.bind.annotation.*;
 public class ClienteController {
     private final ClienteService service;
     private final com.lionsun.clientes.service.EstadoCuentaService cuentas;
+    private final com.lionsun.clientes.service.DeudoresConsultaService deudores;
 
-    public ClienteController(ClienteService service, com.lionsun.clientes.service.EstadoCuentaService cuentas) {
+    public ClienteController(ClienteService service, com.lionsun.clientes.service.EstadoCuentaService cuentas, com.lionsun.clientes.service.DeudoresConsultaService deudores) {
         this.service = service;
         this.cuentas = cuentas;
+        this.deudores = deudores;
     }
+    @GetMapping("/deudores")
+    public com.lionsun.clientes.dto.PaginaDeudoresResponse deudores(@RequestParam(defaultValue="0") int page,
+            @RequestParam(defaultValue="20") int size) {return deudores.listar(page,size);}
 
     @GetMapping("/{clienteId}/estado-cuenta")
     public com.lionsun.clientes.dto.EstadoCuentaResponse estadoCuenta(@PathVariable Integer clienteId) {

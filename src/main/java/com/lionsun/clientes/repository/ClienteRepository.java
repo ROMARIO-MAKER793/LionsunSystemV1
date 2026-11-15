@@ -10,6 +10,46 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 public interface ClienteRepository extends JpaRepository<Cliente, Integer> {
+    interface Deudor {
+        Integer getInvalido(); Integer getClienteId(); String getNombre(); Boolean getActivo();
+        java.math.BigDecimal getDeuda(); Long getPendientes();
+    }
+    @Query(value="""
+        WITH ajustes AS (
+          SELECT venta_id, SUM(CASE WHEN tipo='INICIAL' THEN 1 ELSE 0 END) iniciales,
+            CAST(SUM(CASE WHEN tipo='CORRECCION_ABONO' THEN -monto ELSE monto END) AS decimal(37,2)) vigente
+          FROM dbo.ajuste GROUP BY venta_id
+        ), compensaciones AS (
+          SELECT aplicacion_id,CAST(SUM(monto) AS decimal(37,2)) monto
+          FROM dbo.compensacion_aplicacion GROUP BY aplicacion_id
+        ), aplicaciones AS (
+          SELECT a.venta_id,
+            CAST(SUM(CAST(a.monto_aplicado AS decimal(37,2))-COALESCE(c.monto,0)) AS decimal(37,2)) neto,
+            MAX(CASE WHEN c.monto>a.monto_aplicado THEN 1 ELSE 0 END) invalido
+          FROM dbo.aplicacion_pago a LEFT JOIN compensaciones c ON c.aplicacion_id=a.id
+          GROUP BY a.venta_id
+        ), saldos AS (
+          SELECT v.cliente_id,j.vigente-COALESCE(a.neto,0) pendiente,
+            CASE WHEN j.iniciales IS NULL OR j.iniciales<>1 OR j.vigente<=0
+              OR a.invalido=1 OR a.neto<0 OR j.vigente-COALESCE(a.neto,0)<0 THEN 1 ELSE 0 END invalido
+          FROM dbo.venta v LEFT JOIN ajustes j ON j.venta_id=v.id
+          LEFT JOIN aplicaciones a ON a.venta_id=v.id
+        ), integridad AS (
+          SELECT COALESCE(MAX(invalido),0) invalido FROM saldos
+        ), deudas AS (
+          SELECT cliente_id,SUM(CAST(pendiente AS decimal(37,2))) deuda,
+            SUM(CAST(CASE WHEN pendiente>0 THEN 1 ELSE 0 END AS bigint)) pendientes
+          FROM saldos GROUP BY cliente_id
+        ), pagina AS (
+          SELECT c.id clienteId,c.nombre,c.activo,d.deuda,d.pendientes
+          FROM deudas d JOIN dbo.cliente c ON c.id=d.cliente_id WHERE d.deuda>0
+          ORDER BY d.deuda DESC,c.id ASC OFFSET :offset ROWS FETCH NEXT :limite ROWS ONLY
+        )
+        SELECT i.invalido,p.clienteId,p.nombre,p.activo,p.deuda,p.pendientes
+        FROM integridad i LEFT JOIN pagina p ON 1=1 ORDER BY p.deuda DESC,p.clienteId ASC
+        """,nativeQuery=true)
+    List<Deudor> deudores(@org.springframework.data.repository.query.Param("offset") long offset,
+                          @org.springframework.data.repository.query.Param("limite") int limite);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from Cliente c where c.id = :id")
     Optional<Cliente> lockById(Integer id);
