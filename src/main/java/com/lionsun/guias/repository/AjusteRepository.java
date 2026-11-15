@@ -2,6 +2,9 @@ package com.lionsun.guias.repository;
 import com.lionsun.guias.entity.Ajuste;
 import org.springframework.data.jpa.repository.JpaRepository;
 public interface AjusteRepository extends JpaRepository<Ajuste,Integer> {
+ interface ResumenCuenta { Integer getVentaId(); Long getIniciales(); java.math.BigDecimal getVigente(); }
+ @org.springframework.data.jpa.repository.Query("select a.venta.id as ventaId, sum(case when a.tipo=com.lionsun.guias.entity.TipoAjuste.INICIAL then 1 else 0 end) as iniciales, sum(case when a.tipo=com.lionsun.guias.entity.TipoAjuste.CORRECCION_ABONO then -a.monto else a.monto end) as vigente from Ajuste a where a.venta.cliente.id=:clienteId group by a.venta.id")
+ java.util.List<ResumenCuenta> resumenCuenta(@org.springframework.data.repository.query.Param("clienteId") Integer clienteId);
  interface Movimiento {
   Integer getVentaId();
   com.lionsun.guias.entity.TipoAjuste getTipo();

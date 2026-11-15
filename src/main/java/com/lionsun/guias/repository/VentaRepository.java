@@ -3,6 +3,9 @@ import com.lionsun.guias.entity.Venta;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 public interface VentaRepository extends JpaRepository<Venta,Integer> {
+ @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_READ)
+ @org.springframework.data.jpa.repository.Query("select v from Venta v where v.cliente.id=:clienteId")
+ java.util.List<Venta> bloquearParaEstadoCuenta(@org.springframework.data.repository.query.Param("clienteId") Integer clienteId);
  @Override
  @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_READ)
  Optional<Venta> findById(Integer id);

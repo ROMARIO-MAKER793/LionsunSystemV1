@@ -16,9 +16,16 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/clientes")
 public class ClienteController {
     private final ClienteService service;
+    private final com.lionsun.clientes.service.EstadoCuentaService cuentas;
 
-    public ClienteController(ClienteService service) {
+    public ClienteController(ClienteService service, com.lionsun.clientes.service.EstadoCuentaService cuentas) {
         this.service = service;
+        this.cuentas = cuentas;
+    }
+
+    @GetMapping("/{clienteId}/estado-cuenta")
+    public com.lionsun.clientes.dto.EstadoCuentaResponse estadoCuenta(@PathVariable Integer clienteId) {
+        return cuentas.obtener(clienteId);
     }
 
     @GetMapping

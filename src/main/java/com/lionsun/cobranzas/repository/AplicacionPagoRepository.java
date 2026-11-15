@@ -5,6 +5,8 @@ import java.util.List;
 import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
 public interface AplicacionPagoRepository extends JpaRepository<AplicacionPago,Integer> {
+ @Query("select a.venta.id as ventaId,sum(a.montoAplicado) as monto from AplicacionPago a where a.venta.cliente.id=:clienteId group by a.venta.id")
+ List<Total> totalesPorCliente(@Param("clienteId") Integer clienteId);
  interface Consulta {
   Integer getId(); Integer getPagoId(); Integer getGuiaId(); String getNumero(); java.math.BigDecimal getMonto();
   java.time.LocalDate getFecha(); Integer getOperacionId();
