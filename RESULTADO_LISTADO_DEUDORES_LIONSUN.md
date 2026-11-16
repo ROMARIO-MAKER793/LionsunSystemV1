@@ -2,9 +2,10 @@
 
 Base: auditoria-lionsun, HEAD 381343a63b64559e01fd3271c402a1393aaccc20;
 árbol inicial limpio. Sin commit ni push, sin migraciones.
-Estado: REQUIERE CORRECCIÓN / implementación detenida por deadlock SQL 1205.
-El incremento NO está completado ni aprobado para uso. No hubo más cambios de código
-ni reintentos después de conocer el deadlock; solo registro de evidencia y cierre.
+Estado actual: verificación dirigida aprobada, pendiente de revisión del responsable.
+El timeout de sincronización anterior no se reprodujo y su causa sigue sin demostrarse.
+Sin commit/push de cierre. El diagnóstico SERIALIZABLE y las ejecuciones fallidas
+son antecedentes; consultar «Revisión posterior de la señal» para el estado reciente.
 
 ## Contrato
 
@@ -318,3 +319,150 @@ LionsunSystemV1Application y LionsunSystemV1ApplicationIT. Sin traslados/elimina
 V1–V8 y escrituras financieras intactas. No créditos, reportes avanzados ni frontend.
 Las observaciones previas de contención, Hikari y timeouts permanecen abiertas,
 sin causa atribuida ni cambios de parámetros para ocultarlas.
+
+## Integración definitiva autorizada — verificación no favorable
+
+Base real de esta sesión: auditoria-lionsun, HEAD
+9813de74215927e4f51ce39439b2f8a5d7225f8c (WIP previamente autorizado y publicado).
+El HEAD 381343a del mensaje era anterior a ese guardado; se preservó el WIP sin
+reset ni pérdida de contenido. La autorización de commit/push era condicional:
+NO se ejecutaron porque falta una verificación esencial.
+
+DeudoresConsultaServiceImpl ahora inicia explícitamente una TransactionDefinition
+readOnly SNAPSHOT (4096) mediante el PlatformTransactionManager existente, antes del
+SQL agregado. Rechaza cualquier transacción exterior; no cambia el aislamiento de
+otras rutas. Consulta, integridad global y construcción de página están dentro de
+esa transacción; commit/rollback y limpieza de conexión mediante Spring/JPA.
+La CTE, DTOs, Basic, autorización por servicio y reglas financieras están intactos.
+Los fallos transitorios de acceso/inicio y SQL 3951/3952/1205 se traducen localmente
+a 503 con mensaje seguro, sin Idempotency-Key. No se modificó ManejadorErroresCliente
+ni handlers financieros. Integridad inválida sigue produciendo 500. No hay fallback.
+
+La prueba de falta de configuración recibió SQL 3952 y verificó HTTP 503, ausencia
+de información SQL/Idempotency-Key en respuesta y READ_COMMITTED en las tres
+conexiones reutilizadas. Solo después habilitó SNAPSHOT, con verificación del nombre
+real de base efímera lionsun_f1_9b0228b0c90f4e489e79a734b90a27f2 y RCSI=0.
+No ALTER en bases persistentes ni cambios V1–V8; habilitación operativa explícita
+de ALLOW_SNAPSHOT_ISOLATION sigue siendo obligatoria por entorno aprobado.
+
+Una ejecución inicial se interrumpió sin contabilizarla como integración aprobada:
+ya había compilado una expectativa SERIALIZABLE antigua mientras se adaptaban las
+pruebas a SNAPSHOT. Se comprobó cierre de procesos/contenedor antes de la siguiente.
+La antigua expectativa lector-bloquea-escritor se sustituyó por rechazo de transacción
+exterior; el caso escritor-primero ahora exige que GET termine 200 con deuda anterior
+100 antes de liberar el cobro, seguido de POST 201 y lectura coherente. La nueva
+prueba HTTP lector-primero conserva cobertura explícita de pago/corrección/reversión.
+No se debilitaron assertions para aceptar saldos inválidos o conflictos financieros.
+
+Ejecución final dirigida: Java 21 explícito, Maven Wrapper offline, SQL Server 2022
+CU20 efímero, V1–V8 y JPA validate. 3 unitarias aprobadas (DeudoresConsultaTest).
+Integración: 8 métodos, 7 aprobados, 1 fallo, 0 errores/omitidos. BUILD FAILURE,
+Maven 7 min 55 s; clase IT 405.157 s.
+
+| Método | Resultado | Segundos |
+|---|---|---:|
+| bootstrapCreatesOneAdministratorAndStoresOnlyBcrypt | Aprobado | 5.665 |
+| deudoresSnapshotObligatorio | Aprobado | 6.445 |
+| deudoresContratoYCalculos | Aprobado | 79.748 |
+| deudoresIntegridadFueraDePagina | Aprobado | 32.084 |
+| deudoresConcurrenciaYAislamiento | Aprobado | 3.173 |
+| deudoresEscritorAntesDeLectura | Aprobado | 46.678 |
+| snapshotIntegridadYRestauracionTrasError | Aprobado | 49.064 |
+| deudoresSnapshotHttpConcurrente | Falló | 47.017 |
+
+El fallo fue assertTrue(leido.await(10,SECONDS)): el GET asíncrono no notificó
+«consulta ejecutada» dentro del límite de la prueba. No se capturó su estado/respuesta
+en ese instante ni la iteración exacta; no demuestra regresión monetaria, deadlock ni
+causa de infraestructura. No se modifican timeouts ni se repite para buscar verde.
+Quedan SIN COMPLETAR el conjunto HTTP lector-primero con todos sus escritores y la
+inyección posterior de fallo de lectura/503. Es necesario diagnosticar la señal,
+el resultado del future y las esperas antes de certificar el cierre.
+
+Pool: aprobaron comprobaciones de las tres conexiones después de éxito HTTP,
+configuración ausente, integridad global inválida y rechazo de transacción exterior.
+La prueba reutilizada del gestor confirmó además rollbackOnly, excepción deliberada
+y error de integridad con SNAPSHOT, retornando READ_COMMITTED tanto en JDBC como
+en sys.dm_exec_sessions. No se certifica todavía el fallo de lectura inducido en el
+endpoint, porque el test falló antes de llegar a ese tramo.
+
+No se encontró SQL 1205, HY008, TransactionTimedOutException ni avisos Hikari de
+starvation/validación en el log final. Una captura de main mostró espera JDBC al
+consultar sys.dm_exec_sessions durante verificarPoolEvaluacion; SQL Server ~76.94%
+CPU y 1.052 GiB/3 GiB. Son observaciones, no una causa demostrada. El intento posterior
+de consultar esperas SQL encontró el contenedor ya cerrado; no hay captura SQL válida.
+Las observaciones históricas de contención/Hikari/timeouts permanecen abiertas.
+
+Evidencias ignoradas: target/deudores-final.log (interrumpida),
+deudores-definitivo.log, deudores-definitivo.xml y Surefire/Failsafe.
+Archivos modificados desde WIP: DeudoresConsultaServiceImpl, DeudoresConsultaTest,
+LionsunSystemV1ApplicationIT y este informe. Sin nuevos archivos productivos,
+dependencias, migraciones ni cambios en pagos/correcciones/reversiones.
+Se detiene la implementación conforme a la condición del responsable; sin commit/push.
+
+## Revisión posterior de la señal — verificación dirigida aprobada
+
+HEAD conservado: 9813de74215927e4f51ce39439b2f8a5d7225f8c, auditoria-lionsun.
+Autorización limitada a diagnosticar la prueba, sin commit/push. En esta sesión se
+modificaron únicamente LionsunSystemV1ApplicationIT y este informe; los otros cambios
+pendientes se preservaron sin alterar la estrategia ni el código de producción.
+
+Punto investigado: deudoresSnapshotHttpConcurrente. La señal leido.countDown ocurre
+después de inv.proceed (consulta nativa ejecutada) y de verificar el nivel SQL real
+con sys.dm_exec_sessions. Antes hay autenticación HTTP, controlador, autorización de
+servicio, comienzo de SNAPSHOT y ejecución del agregado. Las evidencias originales
+solo mostraban await(10) vencido: no registraban etapa ni respuesta del GET. Por ello
+NO se puede demostrar en qué tramo se agotó ni atribuirlo a Hikari/memoria/SQL Server.
+
+Cambios mínimos de prueba: marcador de etapas http-pendiente → consulta-iniciada →
+consulta-ejecutada/verificando-aislamiento → aislamiento-verificado; si falta señal,
+guardar iteración, etapa, HTTP terminado/pendiente y respuesta segura en target.
+El fixture aislado comprueba la opción SNAPSHOT y la habilita únicamente en su base
+efímera, usando la misma verificación de nombre/catálogo/contenedor ya autorizada.
+No se cambia el límite de 10 segundos, ni el de liberación/escritores, ni assertions
+financieras. No se eliminó la consulta de verificación ni se adelantó la señal.
+
+Primero se ejecutó solo el método fallido con bootstrap indispensable y las tres
+unitarias dirigidas: BUILD SUCCESS, 2 métodos IT aprobados, cero fallos/errores/omitidos.
+Maven 2 min 04 s; clase IT 95.82 s. Bootstrap 3.458 s; prueba concurrente 24.032 s.
+La señal llegó en las tres iteraciones; por construcción alcanzó consulta y nivel 5
+antes del pago/corrección/reversión reales. Incluyó el tramo antes pendiente de
+excepción de lectura inducida: GET 503, rollback, tres conexiones READ_COMMITTED
+en JDBC y servidor, y siguiente consulta HTTP 200.
+
+Después, conforme a la autorización, se ejecutó el conjunto dirigido: BUILD SUCCESS,
+3 unitarias y 8 métodos IT aprobados, cero fallos/errores/omitidos. Maven 2 min 44 s;
+clase IT 135.4 s. No contar las repeticiones de bootstrap/concurrente como casos nuevos.
+
+| Método | Segundos |
+|---|---:|
+| bootstrapCreatesOneAdministratorAndStoresOnlyBcrypt | 3.735 |
+| deudoresSnapshotObligatorio | 3.583 |
+| deudoresContratoYCalculos | 31.673 |
+| deudoresIntegridadFueraDePagina | 7.947 |
+| deudoresConcurrenciaYAislamiento | 0.055 |
+| deudoresEscritorAntesDeLectura | 6.271 |
+| snapshotIntegridadYRestauracionTrasError | 4.483 |
+| deudoresSnapshotHttpConcurrente | 19.204 |
+
+Se confirmó contrato/seguridad, saldos y compensaciones sin duplicación, integridad
+global fuera de página, error seguro sin SNAPSHOT, rechazo de transacción exterior,
+lectura consistente contra pago/corrección/reversión y ausencia del ciclo específico
+en escritor-primero. El pool volvió a READ_COMMITTED en las tres conexiones tras
+éxito, rollback explícito, excepción, error de integridad y fallo de lectura inducido.
+No se encontró SQL 1205, HY008, TransactionTimedOutException o avisos Hikari de
+starvation/validación en el log del conjunto. Advertencias de prelogin/Mockito no
+se atribuyen al timeout original. No se demuestra ausencia universal de deadlocks.
+
+La causa original permanece incierta: estas aprobaciones no prueban una corrección
+causal de una regresión funcional ni permiten cerrar las observaciones históricas.
+Se conserva instrumentación para identificar la etapa si reaparece. No más cambios
+de concurrencia ni aumentos de timeout. Dependencia operativa de habilitación SNAPSHOT
+por entorno, costo de versionado/tempdb y falta de benchmark siguen documentados.
+
+Evidencias ignoradas: target/deudores-senal-diagnostico.log,
+deudores-senal-aislada.xml, deudores-cierre-verificacion.log y
+deudores-cierre-verificacion.xml, Surefire/Failsafe. deudores-senal.txt solo se genera
+si vence la señal; no se generó en estas ejecuciones. SQL Server efímero propio,
+V1–V8 y JPA validate, un contenedor por vez; sin bases persistentes ni suite histórica.
+Recursos cerrados, git diff --check correcto, cuatro archivos pendientes conservados,
+sin commit/push ni staging. Se detiene para revisión.

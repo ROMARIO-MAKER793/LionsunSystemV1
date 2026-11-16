@@ -10,20 +10,22 @@ import static org.mockito.Mockito.*;
 import static org.junit.jupiter.api.Assertions.*;
 class DeudoresConsultaTest {
  final ClienteRepository repo=mock(ClienteRepository.class);
- final DeudoresConsultaServiceImpl service=new DeudoresConsultaServiceImpl(repo);
+ final org.springframework.transaction.PlatformTransactionManager manager=mock(org.springframework.transaction.PlatformTransactionManager.class);
+ final org.springframework.transaction.TransactionStatus status=mock(org.springframework.transaction.TransactionStatus.class);
+ final DeudoresConsultaServiceImpl service=new DeudoresConsultaServiceImpl(repo,manager);
+ @BeforeEach void gestor(){when(manager.getTransaction(any())).thenReturn(status);}
  @AfterEach void limpiar(){TransactionSynchronizationManager.clear();}
  @Test void parametrosYTransaccion(){
   for(int[] p:new int[][]{{-1,20},{0,0},{0,101}})assertEquals(400,assertThrows(ResponseStatusException.class,()->service.listar(p[0],p[1])).getStatusCode().value());
-  assertThrows(IllegalStateException.class,()->service.listar(0,20));verifyNoInteractions(repo);
+  TransactionSynchronizationManager.setActualTransactionActive(true);
+  assertThrows(IllegalStateException.class,()->service.listar(0,20));verifyNoInteractions(repo,manager);
  }
  @Test void vacioEIntegridadGlobal(){
-  TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(java.sql.Connection.TRANSACTION_SERIALIZABLE);
   var fila=mock(ClienteRepository.Deudor.class);when(fila.getClienteId()).thenReturn(null);when(fila.getInvalido()).thenReturn(0);when(repo.deudores(0,21)).thenReturn(List.of(fila));
   assertTrue(service.listar(0,20).content().isEmpty());
   when(fila.getInvalido()).thenReturn(1);assertEquals(500,assertThrows(ResponseStatusException.class,()->service.listar(0,20)).getStatusCode().value());
  }
  @Test void limiteAdicionalYDesplazamientoLong(){
-  TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(java.sql.Connection.TRANSACTION_SERIALIZABLE);
   var fila=mock(ClienteRepository.Deudor.class);when(fila.getInvalido()).thenReturn(0);when(fila.getClienteId()).thenReturn(1);when(fila.getActivo()).thenReturn(true);when(fila.getDeuda()).thenReturn(new BigDecimal("1.25"));when(fila.getPendientes()).thenReturn(1L);
   when(repo.deudores(0,2)).thenReturn(List.of(fila,fila));var p=service.listar(0,1);assertTrue(p.hasNext());assertEquals(1,p.content().size());
   when(repo.deudores(214748364700L,101)).thenReturn(List.of(mock(ClienteRepository.Deudor.class)));

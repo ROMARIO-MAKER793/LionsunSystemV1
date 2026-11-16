@@ -1136,35 +1136,17 @@ class LionsunSystemV1ApplicationIT {
         assertEquals(200,get(ruta,"seller.test",password).statusCode());
     }
     @Test @Order(50) void deudoresConcurrenciaYAislamiento() throws Exception {
-        int c=crearClienteBusqueda("Concurrencia deudores",null,"deudor-lock");int a=guiaCobro(c,"890020"),b=guiaCobro(c,"890021");
-        var pago=customer("POST","/api/cobranzas",cobro(c,a,"10"),"seller.test","deudor-lock-pay",true);assertEquals(201,pago.statusCode());
-        var requests=List.of(customerRequest("POST","/api/cobranzas",cobro(c,a,"10"),"seller.test","deudor-lock-next",true),
-          customerRequest("PATCH","/api/guias/"+b+"/importe",importeRequest(0,"130"),"seller.test","deudor-lock-corr",true),
-          customerRequest("POST",rutaReversion(json.readTree(pago.body()).get("pagoId").asInt()),MOTIVO_REV,"admin.test","deudor-lock-rev",true));
-        var manager=context.getBean(org.springframework.transaction.PlatformTransactionManager.class);var tx=new org.springframework.transaction.support.TransactionTemplate(manager);tx.setReadOnly(true);tx.setIsolationLevel(java.sql.Connection.TRANSACTION_SERIALIZABLE);
+        // El servicio ahora establece su propia transacción: rechazar una exterior conserva su aislamiento.
+        var tx=new org.springframework.transaction.support.TransactionTemplate(context.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        tx.setReadOnly(true);tx.setIsolationLevel(Connection.TRANSACTION_SERIALIZABLE);
         var jdbc=new org.springframework.jdbc.core.JdbcTemplate(context.getBean(javax.sql.DataSource.class));
-        for(var original:requests){
-          // Las peticiones preconstruidas alternan usuarios y dejan tokens CSRF antiguos.
-          var request=ownCsrf(client,original);
-          org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("seller.test","unused",org.springframework.security.core.authority.AuthorityUtils.createAuthorityList("ROLE_VENDEDOR")));
-          java.util.concurrent.CompletableFuture<HttpResponse<String>> futuro;
-          try {futuro=tx.execute(status->{
-            var service=context.getBean(com.lionsun.clientes.service.DeudoresConsultaService.class);var antes=service.listar(0,100);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("seller.test","unused",org.springframework.security.core.authority.AuthorityUtils.createAuthorityList("ROLE_VENDEDOR")));
+        try {tx.execute(status->{
+            assertThrows(IllegalStateException.class,()->context.getBean(com.lionsun.clientes.service.DeudoresConsultaService.class).listar(0,20));
             assertEquals(4,jdbc.queryForObject("SELECT transaction_isolation_level FROM sys.dm_exec_sessions WHERE session_id=@@SPID",Integer.class));
-            int spid=jdbc.queryForObject("SELECT @@SPID",Integer.class);var future=client.sendAsync(request,HttpResponse.BodyHandlers.ofString());
-            try{esperarBloqueo(spid,future);}catch(Throwable e){
-              try {Files.writeString(Path.of("target/deudores-reader-diagnostic.txt"),"spid="+spid+"; request="+request.uri()+"; done="+future.isDone()+"; response="+(future.isDone()?future.join().statusCode()+" "+future.join().body():"pending"));}
-              catch(Exception log){e.addSuppressed(log);}throw new RuntimeException(e);
-            }
-            assertEquals(antes,service.listar(0,100));return future;
-          });}finally{org.springframework.security.core.context.SecurityContextHolder.clearContext();}
-          assertTrue(List.of(200,201).contains(futuro.get(20,java.util.concurrent.TimeUnit.SECONDS).statusCode()));
-        }
-        // Ocupar todas las conexiones del pool a la vez comprueba el estado real del servidor al reutilizarlas.
-        var ds=context.getBean(javax.sql.DataSource.class);
-        try(var uno=ds.getConnection();var dos=ds.getConnection();var tres=ds.getConnection()) {
-          for(var conn:List.of(uno,dos,tres))try(var st=conn.createStatement();var rs=st.executeQuery("SELECT transaction_isolation_level FROM sys.dm_exec_sessions WHERE session_id=@@SPID")){assertTrue(rs.next());assertEquals(2,rs.getInt(1));assertEquals(java.sql.Connection.TRANSACTION_READ_COMMITTED,conn.getTransactionIsolation());}
-        }
+            return null;
+        });} finally {org.springframework.security.core.context.SecurityContextHolder.clearContext();}
+        verificarPoolEvaluacion();
     }
     @Test @Order(51) void deudoresEscritorAntesDeLectura() throws Exception {
         int c=crearClienteBusqueda("Escritor primero",null,"deudor-writer");int g=guiaCobro(c,"890030");
@@ -1186,7 +1168,9 @@ class LionsunSystemV1ApplicationIT {
             escritor=client.sendAsync(customerRequest("POST","/api/cobranzas",cobro(c,g,"10"),"seller.test","deudor-writer-pay",true),HttpResponse.BodyHandlers.ofString());
             assertTrue(adquirido.await(10,java.util.concurrent.TimeUnit.SECONDS));
             lector=client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/clientes/deudores")).header("Authorization",basic("seller.test",password)).GET().build(),HttpResponse.BodyHandlers.ofString());
-            esperarBloqueo(spid.get(),lector);liberar.countDown();
+            // SNAPSHOT debe completar sin esperar la puerta X del cliente: ve el estado confirmado anterior.
+            var previa=lector.get(10,java.util.concurrent.TimeUnit.SECONDS);assertEquals(200,previa.statusCode(),previa.body());assertEquals(100,deudaHttp(previa.body(),c));
+            liberar.countDown();
             var w=escritor.get(30,java.util.concurrent.TimeUnit.SECONDS);var r=lector.get(30,java.util.concurrent.TimeUnit.SECONDS);
             // Diagnóstico efímero: conservar system_health antes de destruir el contenedor.
             try(var conn=connection();var st=conn.createStatement();var rs=st.executeQuery("SELECT CAST(t.target_data AS xml).query('/RingBufferTarget/event[@name=\"xml_deadlock_report\"]') FROM sys.dm_xe_session_targets t JOIN sys.dm_xe_sessions s ON s.address=t.event_session_address WHERE s.name='system_health' AND t.target_name='ring_buffer'")) {
@@ -1228,7 +1212,7 @@ class LionsunSystemV1ApplicationIT {
           }
         }
     }
-    @Test @Order(52) void snapshotHabilitacionYContrato() throws Exception {
+    private void habilitarSnapshotEfimero() throws Exception {
         assertTrue(sql.isRunning());assertTrue(database.matches("lionsun_f1_[0-9a-f]{32}"));
         try(var conn=connection();var st=conn.createStatement()){
           try(var rs=st.executeQuery("SELECT DB_NAME(),snapshot_isolation_state,is_read_committed_snapshot_on FROM sys.databases WHERE name=DB_NAME()")){
@@ -1240,6 +1224,9 @@ class LionsunSystemV1ApplicationIT {
             assertTrue(rs.next());assertEquals(1,rs.getInt(1));assertEquals(0,rs.getInt(2));
           }
         }
+    }
+    @Test @Order(52) void snapshotHabilitacionYContrato() throws Exception {
+        habilitarSnapshotEfimero();
         assertTrue(evaluarSnapshot(s->filasSnapshot(0,21)).isEmpty());
         int a=crearClienteBusqueda("Snapshot A",null,"snap-a"),b=crearClienteBusqueda("Snapshot B",null,"snap-b");
         guiaCobro(a,"891001");guiaCobro(b,"891002");ejecutarSql("UPDATE dbo.cliente SET activo=0 WHERE id="+b);
@@ -1303,6 +1290,59 @@ class LionsunSystemV1ApplicationIT {
         finally{ejecutarSql("DELETE dbo.compensacion_aplicacion WHERE aplicacion_id="+app);}
         assertEquals(90,evaluarSnapshot(s->filasSnapshot(0,100)).stream().filter(f->f.clienteId()==c).findFirst().orElseThrow().deudaPendienteTotal().intValueExact());
         verificarPoolEvaluacion();
+    }
+    @Test @Order(47) void deudoresSnapshotObligatorio() throws Exception {
+        var response=get("/api/clientes/deudores","seller.test",password);
+        assertEquals(503,response.statusCode(),response.body());
+        assertFalse(response.body().contains("Idempotency"));assertFalse(response.body().contains("3951"));
+        verificarPoolEvaluacion();habilitarSnapshotEfimero();
+        assertEquals(200,get("/api/clientes/deudores","seller.test",password).statusCode());verificarPoolEvaluacion();
+    }
+    @Test @Order(56) void deudoresSnapshotHttpConcurrente() throws Exception {
+        // Permitir ejecución aislada con el mismo aprovisionamiento efímero verificado.
+        if(scalar("SELECT snapshot_isolation_state FROM sys.databases WHERE name=DB_NAME()") == 0)habilitarSnapshotEfimero();
+        int c=crearClienteBusqueda("Deudores HTTP snapshot",null,"snap-http");int a=guiaCobro(c,"892001"),b=guiaCobro(c,"892002");
+        var p=customer("POST","/api/cobranzas",cobro(c,a,"10"),"seller.test","snap-http-orig",true);assertEquals(201,p.statusCode());
+        var requests=List.of(customerRequest("POST","/api/cobranzas",fifo(c,"20"),"seller.test","snap-http-pay",true),
+          customerRequest("PATCH","/api/guias/"+b+"/importe",importeRequest(0,"130"),"seller.test","snap-http-corr",true),
+          customerRequest("POST",rutaReversion(json.readTree(p.body()).get("pagoId").asInt()),MOTIVO_REV,"admin.test","snap-http-rev",true));
+        int[] previos={190,170,200},posteriores={170,200,210};
+        var proxy=(org.springframework.aop.framework.Advised)context.getBean(com.lionsun.clientes.repository.ClienteRepository.class);
+        var jdbc=new org.springframework.jdbc.core.JdbcTemplate(context.getBean(javax.sql.DataSource.class));
+        for(int i=0;i<requests.size();i++){
+          var request=ownCsrf(client,requests.get(i));var leido=new java.util.concurrent.CountDownLatch(1);var liberar=new java.util.concurrent.CountDownLatch(1);var una=new java.util.concurrent.atomic.AtomicBoolean(true);
+          var etapa=new java.util.concurrent.atomic.AtomicReference<String>("http-pendiente");
+          org.aopalliance.intercept.MethodInterceptor pausa=inv->{
+            if(inv.getMethod().getName().equals("deudores"))etapa.set("consulta-iniciada");
+            var resultado=inv.proceed();
+            if(inv.getMethod().getName().equals("deudores") && una.compareAndSet(true,false)){
+              etapa.set("consulta-ejecutada; verificando-aislamiento");
+              assertEquals(5,jdbc.queryForObject("SELECT transaction_isolation_level FROM sys.dm_exec_sessions WHERE session_id=@@SPID",Integer.class));
+              etapa.set("aislamiento-verificado");
+              leido.countDown();if(!liberar.await(15,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("Lectura no liberada");
+            }return resultado;};
+          var advisor=new org.springframework.aop.support.DefaultPointcutAdvisor(pausa);proxy.addAdvisor(0,advisor);
+          try{
+            var read=client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/clientes/deudores?size=100")).header("Authorization",basic("seller.test",password)).GET().build(),HttpResponse.BodyHandlers.ofString());
+            boolean listo=leido.await(10,java.util.concurrent.TimeUnit.SECONDS);
+            if(!listo)Files.writeString(Path.of("target/deudores-senal.txt"),"iteracion="+i+"; etapa="+etapa.get()+"; httpDone="+read.isDone()+"; respuesta="+(read.isDone()?read.join().statusCode()+" "+read.join().body():"pendiente"));
+            assertTrue(listo,"Consulta sin señal: iteracion="+i+", etapa="+etapa.get()+", HTTP terminado="+read.isDone());
+            var write=client.sendAsync(request,HttpResponse.BodyHandlers.ofString()).get(20,java.util.concurrent.TimeUnit.SECONDS);assertTrue(List.of(200,201).contains(write.statusCode()),write.body());
+            liberar.countDown();var response=read.get(20,java.util.concurrent.TimeUnit.SECONDS);assertEquals(200,response.statusCode(),response.body());
+            assertEquals(previos[i],deudaHttp(response.body(),c));
+          }finally{liberar.countDown();proxy.removeAdvisor(advisor);}
+          var actual=get("/api/clientes/deudores?size=100","seller.test",password);assertEquals(200,actual.statusCode());assertEquals(posteriores[i],deudaHttp(actual.body(),c));verificarPoolEvaluacion();
+        }
+        // Excepción de lectura inducida tras ejecutar la consulta: rollback y restauración del pool.
+        var una=new java.util.concurrent.atomic.AtomicBoolean(true);
+        var fallo=new org.springframework.aop.support.DefaultPointcutAdvisor((org.aopalliance.intercept.MethodInterceptor)inv->{var valor=inv.proceed();if(inv.getMethod().getName().equals("deudores") && una.compareAndSet(true,false))throw new org.springframework.dao.QueryTimeoutException("Fallo inducido");return valor;});
+        proxy.addAdvisor(0,fallo);
+        try{assertEquals(503,get("/api/clientes/deudores","seller.test",password).statusCode());}finally{proxy.removeAdvisor(fallo);}
+        verificarPoolEvaluacion();assertEquals(200,get("/api/clientes/deudores","seller.test",password).statusCode());
+    }
+    private int deudaHttp(String body,int cliente) throws Exception {
+        for(var f:json.readTree(body).get("content"))if(f.get("clienteId").asInt()==cliente)return f.get("deudaPendienteTotal").asInt();
+        throw new AssertionError("Cliente no incluido");
     }
     private String rutaReversion(int pago) {return "/api/admin/pagos/"+pago+"/reversion";}
     private static final String MOTIVO_REV="{\"motivo\":\"Error de registro\"}";
