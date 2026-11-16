@@ -20,6 +20,8 @@ import org.springframework.context.annotation.Import;
         ConfiguracionReloj.class, EjecutorOperacion.class,
         ClienteController.class, ManejadorErroresCliente.class, ClienteServiceImpl.class, ClienteMapper.class,
         com.lionsun.clientes.service.impl.EstadoCuentaServiceImpl.class,
+        com.lionsun.cobranzas.controller.CreditoController.class,
+        com.lionsun.cobranzas.service.impl.CreditoConsultaServiceImpl.class,
         com.lionsun.clientes.service.impl.DeudoresConsultaServiceImpl.class,
         com.lionsun.guias.controller.GuiaController.class,
         com.lionsun.guias.controller.ManejadorErroresGuia.class,

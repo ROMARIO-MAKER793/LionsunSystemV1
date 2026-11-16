@@ -14,7 +14,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class EstadoCuentaTest {
  final ClienteRepository clientes=mock(ClienteRepository.class);final VentaRepository ventas=mock(VentaRepository.class);
  final AjusteRepository ajustes=mock(AjusteRepository.class);final AplicacionPagoRepository apps=mock(AplicacionPagoRepository.class);final PagoRepository pagos=mock(PagoRepository.class);
- final EstadoCuentaServiceImpl service=new EstadoCuentaServiceImpl(clientes,ventas,ajustes,apps,pagos);
+ final EstadoCuentaServiceImpl service=new EstadoCuentaServiceImpl(clientes,ventas,ajustes,apps,pagos,
+  new com.lionsun.cobranzas.service.impl.CreditoConsultaServiceImpl(clientes,pagos));
  @Test void inexistente(){assertEquals(404,assertThrows(ResponseStatusException.class,()->service.obtener(1)).getStatusCode().value());verifyNoInteractions(ventas,ajustes,apps,pagos);}
  @Test void vacio(){when(clientes.bloquearCuentaLectura(1)).thenReturn(Optional.of(new Cliente()));var r=service.obtener(1);assertEquals(new BigDecimal("0.00"),r.deudaPendienteTotal());assertNull(r.ultimoPago());}
  @Test void inconsistenciasNoSeOcultan(){

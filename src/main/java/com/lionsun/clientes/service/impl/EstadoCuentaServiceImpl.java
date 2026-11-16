@@ -24,6 +24,7 @@ public class EstadoCuentaServiceImpl implements EstadoCuentaService {
     private final AjusteRepository ajustes;
     private final AplicacionPagoRepository aplicaciones;
     private final PagoRepository pagos;
+    private final com.lionsun.cobranzas.service.CreditoConsultaService credito;
     private static final BigDecimal CERO = new BigDecimal("0.00");
 
     @Override
@@ -68,7 +69,7 @@ public class EstadoCuentaServiceImpl implements EstadoCuentaService {
                 centavos(p.getMonto()),p.getMetodoPago(),p.getFechaPago(),p.getOperacionId(),p.getRegistradoEn());
         }
         return new EstadoCuentaResponse(new EstadoCuentaResponse.Cliente(cliente.getId(),cliente.getNombre()),
-            pendienteTotal,pendientes,vigenteTotal,aplicadoTotal,ultimo);
+            pendienteTotal,pendientes,vigenteTotal,aplicadoTotal,ultimo,credito.total(clienteId));
     }
     private static BigDecimal centavos(BigDecimal monto) {
         if (monto==null) throw inconsistencia();
