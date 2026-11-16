@@ -19,6 +19,8 @@ public class CobranzaConsultaServiceImpl implements CobranzaConsultaService {
  private final AplicacionPagoRepository aplicaciones;
  private final ClienteRepository clientes;
  private final ReversionPagoRepository reversiones;
+ private final CompensacionAplicacionRepository compensaciones;
+ private final com.lionsun.cobranzas.service.CreditoConsultaService credito;
  private void puerta(Integer id) {
   clientes.bloquearCuentaLectura(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
  }
@@ -37,6 +39,7 @@ public class CobranzaConsultaServiceImpl implements CobranzaConsultaService {
  }
  private List<CobranzaConsultaResponse> completar(List<CobranzaRepository.Cabecera> cabeceras) {
   if(cabeceras.isEmpty()) return List.of();
+  cabeceras.stream().map(CobranzaRepository.Cabecera::getClienteId).distinct().forEach(credito::total);
   var ids=cabeceras.stream().map(CobranzaRepository.Cabecera::getId).toList();
   var filas=pagos.consultarPorCobranzas(ids);
   var porCobranza=filas.stream().collect(Collectors.groupingBy(PagoRepository.Consulta::getCobranzaId));
@@ -45,11 +48,18 @@ public class CobranzaConsultaServiceImpl implements CobranzaConsultaService {
     .collect(Collectors.groupingBy(AplicacionPagoRepository.Consulta::getPagoId));
   var porReversion=reversiones.consultarPorPagos(filas.stream().map(PagoRepository.Consulta::getId).toList()).stream()
     .collect(Collectors.toMap(ReversionPagoRepository.Consulta::getPagoId,r->r));
+  var porCompensacion=compensaciones.consultarPorPagos(filas.stream().map(PagoRepository.Consulta::getId).toList()).stream()
+    .collect(Collectors.groupingBy(CompensacionAplicacionRepository.Consulta::getAplicacionId));
   return cabeceras.stream().map(c->{
    var p=porCobranza.get(c.getId()).getFirst();
    var originales=porPago.getOrDefault(p.getId(),List.of());
-   if(originales.isEmpty()) inconsistencia();
-   var detalle=originales.stream().map(a->new AplicacionConsultaResponse(a.getId(),a.getGuiaId(),a.getNumero(),a.getMonto(),a.getFecha(),a.getOperacionId())).toList();
+   var detalle=originales.stream().map(a->{
+    var cs=porCompensacion.getOrDefault(a.getId(),List.of());
+    var neto=a.getMonto().subtract(cs.stream().map(CompensacionAplicacionRepository.Consulta::getMonto).reduce(java.math.BigDecimal.ZERO,java.math.BigDecimal::add));
+    return new AplicacionConsultaResponse(a.getId(),a.getGuiaId(),a.getNumero(),a.getMonto(),a.getFecha(),a.getOperacionId(),
+      Objects.equals(a.getOperacionId(),c.getOperacionId())?"INICIAL":"POSTERIOR",a.getSecuencia(),a.getActorId(),a.getTipoOperacion(),a.getRegistradoEn(),neto,
+      cs.stream().map(x->new AplicacionConsultaResponse.Compensacion(x.getId(),x.getOperacionId(),x.getActorId(),x.getFecha(),x.getRegistradoEn(),x.getMonto())).toList());
+   }).toList();
    var r=porReversion.get(p.getId());
    var reversion=r==null?null:new PagoConsultaResponse.Reversion(r.getId(),r.getOperacionId(),r.getActorId(),r.getActorNombre(),r.getMotivo(),r.getFecha(),r.getRegistradoEn());
    return new CobranzaConsultaResponse(c.getId(),new CobranzaConsultaResponse.Persona(c.getClienteId(),c.getClienteNombre()),

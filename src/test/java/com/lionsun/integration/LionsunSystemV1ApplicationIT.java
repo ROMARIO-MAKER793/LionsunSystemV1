@@ -1828,8 +1828,8 @@ class LionsunSystemV1ApplicationIT {
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("seller.test","unused",org.springframework.security.core.authority.AuthorityUtils.createAuthorityList("ROLE_VENDEDOR")));
         try {
             var service=context.getBean(com.lionsun.cobranzas.service.CobranzaConsultaService.class);
-            for(int size:List.of(1,3)){stats.clear();assertEquals(size,service.listar(cliente,0,size).content().size());assertEquals(5,stats.getQueryExecutionCount());}
-            stats.clear();service.obtener(ids.get(1));assertEquals(6,stats.getQueryExecutionCount());
+            for(int size:List.of(1,3)){stats.clear();assertEquals(size,service.listar(cliente,0,size).content().size());assertEquals(8,stats.getQueryExecutionCount());}
+            stats.clear();service.obtener(ids.get(1));assertEquals(9,stats.getQueryExecutionCount());
         } finally {stats.setStatisticsEnabled(false);org.springframework.security.core.context.SecurityContextHolder.clearContext();}
         for(var recibo:recibos)try(var conn=connection();var st=conn.createStatement();var rs=st.executeQuery("SELECT recibo_json FROM dbo.operacion WHERE id="+json.readTree(recibo.body()).get("operacionId").asInt())){assertTrue(rs.next());assertEquals(recibo.body(),rs.getString(1));}
     }
@@ -1990,6 +1990,228 @@ class LionsunSystemV1ApplicationIT {
                 }
             }
         }
+    }
+    @Test @Order(60) void reversionCreditoModalidadesEHistorial() throws Exception {
+        for(int caso=0;caso<4;caso++) {
+            int c=crearClienteBusqueda("C2 modalidad "+caso,null,"c2-modal-"+caso);
+            int g1=guiaCobro(c,"89300"+caso),g2=guiaCobro(c,"89301"+caso);
+            int p=pagoCreditoFixture(c,"100.00");
+            int cob=scalar("SELECT cobranza_id FROM dbo.pago WHERE id="+p);
+            String reciboAntes;try(var conn=connection();var st=conn.createStatement();var rs=st.executeQuery("SELECT recibo_json FROM dbo.operacion WHERE id=(SELECT operacion_id FROM dbo.cobranza WHERE id="+cob+")")){rs.next();reciboAntes=rs.getString(1);}
+            int neto=0,posterior=0;
+            if(caso>0) {
+                int a=aplicacionCreditoFixture(p,g1,"40.00");neto=40;
+                if(caso>=2) {
+                    compensacionCreditoFixture(a,operacionCreditoFixture("CORREGIR_IMPORTE_GUIA"),"10.00");neto=30;
+                    posterior=operacionCreditoFixture("CORREGIR_IMPORTE_GUIA");
+                    ejecutarSql("UPDATE dbo.operacion SET actor_id="+users().findByUsername("seller.test").orElseThrow().getId()+" WHERE id="+posterior);
+                    int monto=caso==2?20:70;
+                    scalar("INSERT dbo.aplicacion_pago(pago_id,venta_id,operacion_id,secuencia,monto_aplicado,fecha_aplicacion) OUTPUT inserted.id VALUES("+p+","+g2+","+posterior+",1,"+monto+",'2026-01-04')");neto+=monto;
+                    // Original ya neutralizado: no debe recibir otra compensación de cero.
+                    int op=operacionCreditoFixture("CORREGIR_IMPORTE_GUIA");
+                    int anulada=scalar("INSERT dbo.aplicacion_pago(pago_id,venta_id,operacion_id,secuencia,monto_aplicado,fecha_aplicacion) OUTPUT inserted.id VALUES("+p+","+g1+","+op+",1,10,'2026-01-04')");
+                    compensacionCreditoFixture(anulada,op,"10.00");
+                }
+            }
+            int otro=pagoCreditoFixture(c,"5.00"); // No debe modificarse por la reversión de p.
+            String ruta="/api/cobranzas/"+cob;
+            var h=get(ruta,"seller.test",password);assertEquals(200,h.statusCode(),h.body());
+            var apps=json.readTree(h.body()).get("pago").get("aplicaciones");
+            if(caso==0)assertEquals(0,apps.size());
+            else {
+                assertEquals("INICIAL",apps.get(0).get("origen").asText());
+                if(caso>=2) {
+                    assertEquals("POSTERIOR",apps.get(1).get("origen").asText());
+                    assertEquals(posterior,apps.get(1).get("operacionId").asInt());
+                    assertEquals(users().findByUsername("seller.test").orElseThrow().getId().intValue(),apps.get(1).get("actorId").asInt());
+                    assertEquals(1,apps.get(0).get("compensaciones").size());
+                    assertEquals(30,apps.get(0).get("importeNeto").asInt());
+                    assertEquals(0,apps.get(2).get("importeNeto").asInt());
+                }
+            }
+            var lista=get("/api/clientes/"+c+"/cobranzas","admin.test",password);assertEquals(200,lista.statusCode(),lista.body());
+            assertEquals(2,json.readTree(lista.body()).get("content").size());
+            assertEquals(105-neto,json.readTree(get("/api/clientes/"+c+"/credito","seller.test",password).body()).get("creditoDisponibleTotal").asInt());
+            String key="c2-rev-"+caso;
+            assertEquals(403,customer("POST",rutaReversion(p),MOTIVO_REV,"seller.test",key,true).statusCode());
+            var rev=customer("POST",rutaReversion(p),MOTIVO_REV,"admin.test",key,true);assertEquals(201,rev.statusCode(),rev.body());
+            assertEquals(caso==0?0:caso==1?1:2,json.readTree(rev.body()).get("aplicaciones").size());
+            assertEquals(rev.body(),customer("POST",rutaReversion(p),MOTIVO_REV,"admin.test",key,true).body());
+            assertEquals(409,customer("POST",rutaReversion(p),MOTIVO_REV,"admin.test",key+"-otra",true).statusCode());
+            assertEquals(0,scalar("SELECT COUNT(*) FROM dbo.aplicacion_pago a WHERE a.pago_id="+p+" AND a.monto_aplicado<>(SELECT COALESCE(SUM(c.monto),0) FROM dbo.compensacion_aplicacion c WHERE c.aplicacion_id=a.id)"));
+            assertEquals(0,scalar("SELECT COUNT(*) FROM dbo.reversion_pago WHERE pago_id="+otro));
+            var cuenta=json.readTree(get("/api/clientes/"+c+"/estado-cuenta","seller.test",password).body());assertEquals(200,cuenta.get("deudaPendienteTotal").asInt());assertEquals(5,cuenta.get("creditoDisponible").asInt());
+            h=get(ruta,"seller.test",password);assertEquals(200,h.statusCode(),h.body());assertEquals("REVERTIDO",json.readTree(h.body()).get("pago").get("estado").asText());
+            assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.historial_cambio WHERE pago_id="+p));
+            try(var conn=connection();var st=conn.createStatement();var rs=st.executeQuery("SELECT recibo_json FROM dbo.operacion WHERE id=(SELECT operacion_id FROM dbo.cobranza WHERE id="+cob+")")){rs.next();assertEquals(reciboAntes,rs.getString(1));}
+        }
+    }
+    @Test @Order(61) void reversionCreditoCarreraEInconsistencia() throws Exception {
+        Files.writeString(Path.of("target/c2-carrera-eventos.txt"),"RUN "+java.time.Instant.now()+"\n");
+        var monitor=java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+        var anterior=new java.util.concurrent.atomic.AtomicReference<String>("");
+        monitor.scheduleAtFixedRate(()->{
+            try {
+                var pool=context.getBean(HikariDataSource.class);var mx=pool.getHikariPoolMXBean();
+                String foto="Hikari active="+mx.getActiveConnections()+" idle="+mx.getIdleConnections()+" waiting="+mx.getThreadsAwaitingConnection()+" total="+mx.getTotalConnections();
+                if(!foto.equals(anterior.getAndSet(foto)))eventoCarreraCredito(foto);
+            } catch(Exception e){System.err.println("Observador C2: "+e.getClass().getSimpleName());}
+        },0,250,java.util.concurrent.TimeUnit.MILLISECONDS);
+        try {
+        capturarContenedorCredito("inicio");
+        try(var c=connection();var s=c.createStatement()) {
+            assertTrue(c.getAutoCommit());assertEquals(database,c.getCatalog());
+            s.setQueryTimeout(3);
+            s.execute("CREATE EVENT SESSION lionsun_c2_deadlock ON SERVER ADD EVENT sqlserver.xml_deadlock_report ADD TARGET package0.ring_buffer WITH (MAX_DISPATCH_LATENCY=1 SECONDS)");
+            s.execute("ALTER EVENT SESSION lionsun_c2_deadlock ON SERVER STATE=START");
+            eventoCarreraCredito("XE temporal iniciado en contenedor propio");
+        }
+        eventoCarreraCredito("preparacion usuarios; contexto activo="+context.isActive());
+        if(users().findByUsername("admin.test").isEmpty())bootstrapCreatesOneAdministratorAndStoresOnlyBcrypt();
+        eventoCarreraCredito("usuarios preparados");
+        int c=crearClienteBusqueda("C2 carreras",null,"c2-carrera"),g=guiaCobro(c,"893020");
+        int p=pagoCreditoFixture(c,"50.00"),op=operacionCreditoFixture("CORREGIR_IMPORTE_GUIA");
+        int a=scalar("INSERT dbo.aplicacion_pago(pago_id,venta_id,operacion_id,secuencia,monto_aplicado,fecha_aplicacion) OUTPUT inserted.id VALUES("+p+","+g+","+op+",1,60,'2026-01-04')");
+        int ops=scalar("SELECT COUNT(*) FROM dbo.operacion");
+        var invalido=customer("POST",rutaReversion(p),MOTIVO_REV,"admin.test","c2-invalida",true);assertEquals(500,invalido.statusCode(),invalido.body());
+        assertEquals(ops,scalar("SELECT COUNT(*) FROM dbo.operacion"));assertEquals(0,scalar("SELECT COUNT(*) FROM dbo.reversion_pago WHERE pago_id="+p));
+        ejecutarSql("UPDATE dbo.aplicacion_pago SET monto_aplicado=30 WHERE id="+a);
+        var uno=customerRequest("POST",rutaReversion(p),MOTIVO_REV,"admin.test","c2-race-a",true);
+        var dos=customerRequest("POST",rutaReversion(p),MOTIVO_REV,"admin.test","c2-race-b",true);
+        var resultados=competirReversionCreditoDiagnosticada(uno,dos,c);
+        assertEquals(List.of(201,409),resultados.stream().map(HttpResponse::statusCode).sorted().toList());
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.compensacion_aplicacion WHERE aplicacion_id="+a));
+        assertEquals(30,scalar("SELECT SUM(monto) FROM dbo.compensacion_aplicacion WHERE aplicacion_id="+a));
+        assertEquals(0,scalar("SELECT SUM(a.monto_aplicado-COALESCE(c.monto,0)) FROM dbo.aplicacion_pago a LEFT JOIN (SELECT aplicacion_id,SUM(monto) monto FROM dbo.compensacion_aplicacion GROUP BY aplicacion_id) c ON c.aplicacion_id=a.id WHERE a.pago_id="+p));
+        assertEquals(0,json.readTree(get("/api/clientes/"+c+"/credito","seller.test",password).body()).get("creditoDisponibleTotal").asInt());
+        assertEquals(100,json.readTree(get("/api/guias/"+g,"seller.test",password).body()).get("saldoPendiente").asInt());
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.operacion WHERE clave_idempotencia IN ('c2-race-a','c2-race-b')"));
+        int ganadora=resultados.get(0).statusCode()==201?0:1;
+        assertEquals(resultados.get(ganadora).body(),customer("POST",rutaReversion(p),MOTIVO_REV,"admin.test",ganadora==0?"c2-race-a":"c2-race-b",true).body());
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.reversion_pago WHERE pago_id="+p));
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.historial_cambio WHERE pago_id="+p));
+        var mx=context.getBean(HikariDataSource.class).getHikariPoolMXBean();
+        assertEquals(0,mx.getActiveConnections());assertEquals(0,mx.getThreadsAwaitingConnection());
+        eventoCarreraCredito("financiero OK; una reversion, una compensacion, una operacion/auditoria; replay identico; credito=0 saldo=100; pool devuelto");
+        } catch(Throwable fallo) {
+            excepcionCarreraCredito("fallo prueba",fallo);throw fallo;
+        } finally {
+            monitor.shutdownNow();
+            try{capturarGrafoCredito();}catch(Exception e){excepcionCarreraCredito("captura grafo finally",e);}
+            try{capturarContenedorCredito("fin");}catch(Exception e){System.err.println("Captura C2: "+e.getClass().getSimpleName());}
+        }
+    }
+    private void capturarGrafoCredito() throws Exception {
+        // Independiente de transacciones del fixture/negocio. Nunca requiere que las assertions aprueben.
+        try(var c=connection();var s=c.createStatement()) {
+            assertTrue(c.getAutoCommit());assertEquals(database,c.getCatalog());s.setQueryTimeout(3);
+            for(String sesion:List.of("lionsun_c2_deadlock","system_health")) {
+                try(var r=s.executeQuery("SELECT CAST(t.target_data AS nvarchar(max)) FROM sys.dm_xe_session_targets t JOIN sys.dm_xe_sessions x ON x.address=t.event_session_address WHERE x.name='"+sesion+"' AND t.target_name='ring_buffer'")) {
+                    if(r.next()) {
+                        String xml=r.getString(1);Files.writeString(Path.of("target/c2-grafo-"+sesion+".xml"),xml);
+                        assertFalse(xml.contains("name=\"xml_deadlock_report\""),"Deadlock capturado: "+sesion);
+                        eventoCarreraCredito("XE "+sesion+" capturado sin deadlocks");
+                    }
+                }
+            }
+            var mapa=new StringBuilder();
+            try(var r=s.executeQuery("SELECT DB_ID(),p.hobt_id,OBJECT_SCHEMA_NAME(p.object_id),OBJECT_NAME(p.object_id),i.name FROM sys.partitions p JOIN sys.indexes i ON i.object_id=p.object_id AND i.index_id=p.index_id")) {
+                while(r.next())mapa.append(r.getInt(1)).append(' ').append(r.getLong(2)).append(' ').append(r.getString(3)).append('.').append(r.getString(4)).append(' ').append(r.getString(5)).append('\n');
+            }
+            Files.writeString(Path.of("target/c2-grafo-recursos.txt"),mapa);
+            s.execute("ALTER EVENT SESSION lionsun_c2_deadlock ON SERVER STATE=STOP");
+            s.execute("DROP EVENT SESSION lionsun_c2_deadlock ON SERVER");
+            eventoCarreraCredito("grafos XE y mapa de recursos capturados en finally");
+        }
+    }
+    private void excepcionCarreraCredito(String etapa,Throwable fallo) throws Exception {
+        for(Throwable causa=fallo;causa!=null;causa=causa.getCause()) {
+            eventoCarreraCredito(etapa+" excepcion="+causa.getClass().getName()+
+                (causa instanceof SQLException sqlError?" SQLState="+sqlError.getSQLState()+" codigo="+sqlError.getErrorCode():""));
+        }
+    }
+    private void capturarContenedorCredito(String etapa) throws Exception {
+        var info=sql.getDockerClient().inspectContainerCmd(sql.getContainerId()).exec();
+        eventoCarreraCredito("contenedor "+etapa+" id="+sql.getContainerId()+" running="+info.getState().getRunning()+" oom="+info.getState().getOOMKilled()+" reinicios="+info.getRestartCount()+" contexto="+context.isActive()+" poolClosed="+context.getBean(HikariDataSource.class).isClosed());
+        Files.writeString(Path.of("target/c2-conexiones-contenedor-"+etapa+".log"),sql.getLogs());
+        if(Boolean.TRUE.equals(info.getState().getRunning())) {
+            var motor=sql.execInContainer("sh","-c","tail -n 160 /var/opt/mssql/log/errorlog");
+            Files.writeString(Path.of("target/c2-conexiones-sql-"+etapa+".log"),motor.getStdout());
+            var recursos=sql.execInContainer("sh","-c","for f in /sys/fs/cgroup/memory.events /sys/fs/cgroup/memory.current /sys/fs/cgroup/cpu.stat; do if [ -f $f ]; then echo $f; cat $f; fi; done");
+            Files.writeString(Path.of("target/c2-conexiones-recursos-"+etapa+".txt"),recursos.getStdout());
+        }
+    }
+    private synchronized void eventoCarreraCredito(String evento) throws Exception {
+        Files.writeString(Path.of("target/c2-carrera-eventos.txt"),java.time.Instant.now()+" nano="+System.nanoTime()+" hilo="+Thread.currentThread().getName()+" "+evento+"\n",StandardOpenOption.CREATE,StandardOpenOption.APPEND);
+    }
+    private List<HttpResponse<String>> competirReversionCreditoDiagnosticada(HttpRequest uno,HttpRequest dos,int cliente) throws Exception {
+        assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+        var clave=new ThreadLocal<String>();
+        var sesiones=new java.util.concurrent.ConcurrentHashMap<String,Integer>();
+        var llegaron=new java.util.concurrent.CountDownLatch(2);
+        var enPuerta=java.util.concurrent.ConcurrentHashMap.<String>newKeySet();
+        var jdbc=new org.springframework.jdbc.core.JdbcTemplate(context.getBean(javax.sql.DataSource.class));
+        var proxies=List.of((org.springframework.aop.framework.Advised)context.getBean(com.lionsun.operaciones.repository.OperacionRepository.class),
+            (org.springframework.aop.framework.Advised)context.getBean(com.lionsun.clientes.repository.ClienteRepository.class),
+            (org.springframework.aop.framework.Advised)context.getBean(com.lionsun.guias.repository.VentaRepository.class));
+        org.aopalliance.intercept.MethodInterceptor traza=inv->{
+            String metodo=inv.getMethod().getName();
+            if(metodo.equals("saveAndFlush") && inv.getArguments()[0] instanceof com.lionsun.operaciones.entity.Operacion op && op.getClave().startsWith("c2-race-")) {
+                clave.set(op.getClave());
+                assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+                sesiones.put(op.getClave(),jdbc.queryForObject("SELECT @@SPID",Integer.class));
+                String llave=op.getClave();int sesion=sesiones.get(llave);
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization(){
+                    @Override public void afterCompletion(int estado) {
+                        try {eventoCarreraCredito(llave+" spid="+sesion+" transaccion="+(estado==STATUS_COMMITTED?"COMMIT":estado==STATUS_ROLLED_BACK?"ROLLBACK":"UNKNOWN"));}
+                        catch(Exception e){System.err.println("Observacion transaccion C2: "+e.getClass().getSimpleName());}
+                    }
+                });
+            }
+            boolean registrar=clave.get()!=null && List.of("saveAndFlush","bloquearCuentaCobro","lockById").contains(metodo);
+            if(registrar)eventoCarreraCredito(clave.get()+" spid="+sesiones.get(clave.get())+" antes="+metodo);
+            if(metodo.equals("bloquearCuentaCobro") && clave.get()!=null && enPuerta.add(clave.get())) {
+                assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+                llegaron.countDown();
+            }
+            try {
+                var resultado=inv.proceed();
+                if(registrar)eventoCarreraCredito(clave.get()+" despues="+metodo+
+                    (resultado instanceof com.lionsun.operaciones.entity.Operacion op?" operacionId="+op.getId():""));
+                return resultado;
+            } catch(Throwable fallo) {
+                if(registrar)excepcionCarreraCredito(clave.get()+" error="+metodo,fallo);
+                throw fallo;
+            }
+        };
+        var advisor=new org.springframework.aop.support.DefaultPointcutAdvisor(traza);
+        proxies.forEach(p->p.addAdvisor(0,advisor));
+        try(var httpUno=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
+            var httpDos=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
+            var conn=connection();var st=conn.createStatement()) {
+            eventoCarreraCredito("A preparacion autenticacion/CSRF");
+            uno=ownCsrf(httpUno,uno);eventoCarreraCredito("A CSRF 200 preparado");
+            eventoCarreraCredito("B preparacion autenticacion/CSRF");
+            dos=ownCsrf(httpDos,dos);eventoCarreraCredito("B CSRF 200 preparado");
+            int puerta;try(var rs=st.executeQuery("SELECT @@SPID")){rs.next();puerta=rs.getInt(1);}
+            conn.setAutoCommit(false);st.execute("SELECT id FROM dbo.cliente WITH (XLOCK,HOLDLOCK) WHERE id="+cliente);
+            eventoCarreraCredito("fixture puerta="+puerta+" retenida; cliente="+cliente);
+            var primero=httpUno.sendAsync(uno,HttpResponse.BodyHandlers.ofString());
+            var segundo=httpDos.sendAsync(dos,HttpResponse.BodyHandlers.ofString());
+            primero.whenComplete((r,e)->{try{eventoCarreraCredito("A HTTP="+(r==null?"sin respuesta":r.statusCode()));if(e!=null)excepcionCarreraCredito("A HTTP",e);}catch(Exception x){System.err.println("Traza HTTP A C2");}});
+            segundo.whenComplete((r,e)->{try{eventoCarreraCredito("B HTTP="+(r==null?"sin respuesta":r.statusCode()));if(e!=null)excepcionCarreraCredito("B HTTP",e);}catch(Exception x){System.err.println("Traza HTTP B C2");}});
+            boolean ambos=false;
+            try {
+                ambos=llegaron.await(20,java.util.concurrent.TimeUnit.SECONDS);
+                assertTrue(ambos,"Ambas transacciones deben llegar al punto de puerta");
+                assertEquals(2,new HashSet<>(sesiones.values()).size());
+                assertFalse(primero.isDone());assertFalse(segundo.isDone());
+                eventoCarreraCredito("solapamiento demostrado: dos transacciones activas en puerta, sesiones="+sesiones+" fixture retiene X");
+            } finally {conn.rollback();eventoCarreraCredito("fixture rollback completo; sesiones="+sesiones);}
+            var resultados=List.of(primero.get(30,java.util.concurrent.TimeUnit.SECONDS),segundo.get(30,java.util.concurrent.TimeUnit.SECONDS));
+            eventoCarreraCredito("HTTP="+resultados.stream().map(HttpResponse::statusCode).toList()+" ambos="+ambos);
+            return resultados;
+        } finally {proxies.forEach(p->p.removeAdvisor(advisor));clave.remove();}
     }
     @Test @Order(39) void estadoCuentaTotalesYUltimoPago() throws Exception {
         int c=crearClienteBusqueda("Cuenta",null,"cuenta-cliente");String ruta="/api/clientes/"+c+"/estado-cuenta";
