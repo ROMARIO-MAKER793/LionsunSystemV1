@@ -8,6 +8,7 @@ import com.lionsun.cobranzas.service.CreditoConsultaService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.ZoneOffset;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -48,7 +49,8 @@ public class CreditoConsultaServiceImpl implements CreditoConsultaService {
         var contenido = filas.stream().limit(size).map(f -> new MovimientosCreditoResponse.Movimiento(
                 f.getTipo(), f.getReferenciaId(), f.getPagoId(), f.getCodigoPago(), f.getCobranzaId(),
                 f.getGuiaId(), f.getAplicacionId(), f.getOperacionId(), f.getTipoOperacion(), f.getActorId(),
-                f.getFechaEfectiva(), f.getRegistradoEn().toInstant(ZoneOffset.UTC), centavos(f.getImporte()))).toList();
+                // datetime2 conserva componentes UTC sin offset; evitar la zona JVM al extraerlas.
+                f.getFechaEfectiva(), LocalDateTime.parse(f.getRegistradoEnUtc()).toInstant(ZoneOffset.UTC), centavos(f.getImporte()))).toList();
         return new MovimientosCreditoResponse(clienteId, contenido, page, size, filas.size() > size);
     }
 

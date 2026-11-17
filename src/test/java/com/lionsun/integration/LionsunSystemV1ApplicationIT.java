@@ -1458,6 +1458,272 @@ class LionsunSystemV1ApplicationIT {
             assertEquals(500,get("/api/clientes/"+c+"/estado-cuenta","seller.test",password).statusCode());
         } finally {ejecutarSql("DELETE dbo.compensacion_aplicacion WHERE aplicacion_id="+app+" AND operacion_id="+op);}
     }
+    private record ComandoC5(String metodo,String ruta,String body,String actor,String clave,String recibo,int status) {}
+    private ComandoC5 c5Comando(List<ComandoC5> comandos,String metodo,String ruta,String body,String actor,String clave,int status) throws Exception {
+        var respuesta=customer(metodo,ruta,body,actor,clave,true);assertEquals(status,respuesta.statusCode(),respuesta.body());
+        var cmd=new ComandoC5(metodo,ruta,body,actor,clave,respuesta.body(),status);comandos.add(cmd);return cmd;
+    }
+    private tools.jackson.databind.JsonNode c5Get(String ruta) throws Exception {
+        var r=get(ruta,"seller.test",password);assertEquals(200,r.statusCode(),r.body());return json.readTree(r.body());
+    }
+    private void c5Iniciar() throws Exception {
+        creditoC4Bootstrap();
+        if(scalar("SELECT snapshot_isolation_state FROM sys.databases WHERE name=DB_NAME()") == 0)habilitarSnapshotEfimero();
+    }
+    private int c5Cliente(List<ComandoC5> cmds,String clave) throws Exception {
+        return json.readTree(c5Comando(cmds,"POST","/api/clientes","{\"nombre\":\""+clave+"\"}","seller.test",clave,201).recibo()).get("cliente").get("id").asInt();
+    }
+    private int c5Guia(List<ComandoC5> cmds,int c,String numero,String importe,String fecha) throws Exception {
+        String body="{\"clienteId\":"+c+",\"numeroGuia\":\""+numero+"\",\"fechaEntrega\":\""+fecha+"\",\"cantidadDocenas\":2,\"importeTotal\":"+importe+"}";
+        return json.readTree(c5Comando(cmds,"POST","/api/guias",body,"seller.test","c5-guia-"+numero,201).recibo()).get("guia").get("id").asInt();
+    }
+    private static java.math.BigDecimal c5Dinero(String n) {return com.lionsun.testsupport.ConciliacionFinanciera.dinero(n);}
+    private void c5Importe(java.math.BigDecimal esperado,tools.jackson.databind.JsonNode real) {
+        assertNotNull(real);assertEquals(0,esperado.compareTo(real.decimalValue()));
+    }
+    private com.lionsun.testsupport.ConciliacionFinanciera.Resultado c5Leer(int c) throws Exception {
+        var ajustes=new ArrayList<com.lionsun.testsupport.ConciliacionFinanciera.Ajuste>();
+        var pagos=new ArrayList<com.lionsun.testsupport.ConciliacionFinanciera.Pago>();
+        var apps=new ArrayList<com.lionsun.testsupport.ConciliacionFinanciera.Aplicacion>();
+        var comps=new ArrayList<com.lionsun.testsupport.ConciliacionFinanciera.Compensacion>();
+        // Lecturas separadas, sin agregados monetarios ni JOIN aplicación/compensación.
+        try(var conn=connection();var st=conn.createStatement()) {
+            try(var rs=st.executeQuery("SELECT j.id,j.venta_id,j.tipo,j.monto FROM dbo.ajuste j JOIN dbo.venta v ON v.id=j.venta_id WHERE v.cliente_id="+c)) {
+                while(rs.next())ajustes.add(new com.lionsun.testsupport.ConciliacionFinanciera.Ajuste(rs.getInt(1),rs.getInt(2),rs.getString(3),rs.getBigDecimal(4)));
+            }
+            try(var rs=st.executeQuery("SELECT p.id,p.monto,CASE WHEN r.id IS NULL THEN 0 ELSE 1 END FROM dbo.pago p JOIN dbo.cobranza co ON co.id=p.cobranza_id LEFT JOIN dbo.reversion_pago r ON r.pago_id=p.id WHERE co.cliente_id="+c)) {
+                while(rs.next())pagos.add(new com.lionsun.testsupport.ConciliacionFinanciera.Pago(rs.getInt(1),rs.getBigDecimal(2),rs.getBoolean(3)));
+            }
+            try(var rs=st.executeQuery("SELECT a.id,a.pago_id,a.venta_id,a.operacion_id,a.secuencia,a.monto_aplicado FROM dbo.aplicacion_pago a JOIN dbo.pago p ON p.id=a.pago_id JOIN dbo.cobranza co ON co.id=p.cobranza_id WHERE co.cliente_id="+c)) {
+                while(rs.next())apps.add(new com.lionsun.testsupport.ConciliacionFinanciera.Aplicacion(rs.getInt(1),rs.getInt(2),rs.getInt(3),rs.getInt(4),rs.getInt(5),rs.getBigDecimal(6)));
+            }
+            try(var rs=st.executeQuery("SELECT x.id,x.aplicacion_id,x.monto FROM dbo.compensacion_aplicacion x JOIN dbo.aplicacion_pago a ON a.id=x.aplicacion_id JOIN dbo.pago p ON p.id=a.pago_id JOIN dbo.cobranza co ON co.id=p.cobranza_id WHERE co.cliente_id="+c)) {
+                while(rs.next())comps.add(new com.lionsun.testsupport.ConciliacionFinanciera.Compensacion(rs.getInt(1),rs.getInt(2),rs.getBigDecimal(3)));
+            }
+        }
+        var r=com.lionsun.testsupport.ConciliacionFinanciera.calcular(ajustes,pagos,apps,comps);
+        assertEquals(scalar("SELECT COUNT(*) FROM dbo.venta WHERE cliente_id="+c),r.guias().size());return r;
+    }
+    private com.lionsun.testsupport.ConciliacionFinanciera.Resultado c5Conciliar(int c,String deuda,String credito,String bruto,String revertido,int cantidadPagos) throws Exception {
+        var r=c5Leer(c);com.lionsun.testsupport.ConciliacionFinanciera.comprobar(r,deuda,credito);
+        assertEquals(c5Dinero(bruto),r.originales());assertEquals(c5Dinero(revertido),r.revertidos());assertEquals(cantidadPagos,r.pagos().size());
+        assertEquals(cantidadPagos,scalar("SELECT COUNT(*) FROM dbo.cobranza WHERE cliente_id="+c));
+        for(var e:r.guias().entrySet()) {
+            var guia=c5Get("/api/guias/"+e.getKey());c5Importe(e.getValue().inicial(),guia.get("importeInicial"));
+            c5Importe(e.getValue().vigente(),guia.get("importeVigente"));c5Importe(e.getValue().saldo(),guia.get("saldoPendiente"));
+        }
+        var cuenta=c5Get("/api/clientes/"+c+"/estado-cuenta");
+        c5Importe(r.deuda(),cuenta.get("deudaPendienteTotal"));c5Importe(r.credito(),cuenta.get("creditoDisponible"));
+        c5Importe(r.obligaciones(),cuenta.get("importeVigenteTotal"));c5Importe(r.aplicado(),cuenta.get("totalAplicado"));
+        assertEquals(r.guias().values().stream().filter(g->g.saldo().signum()>0).count(),cuenta.get("cantidadGuiasPendientes").asLong());
+        var fuentes=c5Get("/api/clientes/"+c+"/credito?size=100");c5Importe(r.credito(),fuentes.get("creditoDisponibleTotal"));
+        var vistos=new HashSet<Integer>();
+        for(var p:fuentes.get("content")) {
+            int id=p.get("pagoId").asInt();assertTrue(vistos.add(id));var esperado=r.pagos().get(id);assertNotNull(esperado);
+            c5Importe(esperado.original(),p.get("montoOriginal"));c5Importe(esperado.aplicado(),p.get("aplicadoNeto"));c5Importe(esperado.disponible(),p.get("disponible"));
+        }
+        assertEquals(r.pagos().entrySet().stream().filter(e->e.getValue().disponible().signum()>0).map(Map.Entry::getKey).collect(java.util.stream.Collectors.toSet()),vistos);
+        var deudores=c5Get("/api/clientes/deudores?size=100");boolean aparece=false;
+        for(var d:deudores.get("content"))if(d.get("clienteId").asInt()==c) {assertFalse(aparece);aparece=true;c5Importe(r.deuda(),d.get("deudaPendienteTotal"));}
+        assertEquals(r.deuda().signum()>0,aparece);
+        var historial=c5Get("/api/clientes/"+c+"/cobranzas?size=100");assertFalse(historial.get("hasNext").asBoolean());
+        assertEquals(cantidadPagos,historial.get("content").size());var netos=new HashMap<Integer,java.math.BigDecimal>();
+        for(var h:historial.get("content")) {
+            assertEquals(h,c5Get("/api/cobranzas/"+h.get("cobranzaId").asInt()));
+            var p=h.get("pago");int id=p.get("pagoId").asInt();
+            var esperado=r.pagos().get(id);assertNotNull(esperado);
+            java.math.BigDecimal neto=c5Dinero("0");
+            for(var a:p.get("aplicaciones")) {
+                java.math.BigDecimal compensado=c5Dinero("0");
+                for(var x:a.get("compensaciones"))compensado=compensado.add(x.get("importe").decimalValue());
+                var valor=a.get("importeAplicado").decimalValue().subtract(compensado);
+                c5Importe(valor,a.get("importeNeto"));neto=neto.add(valor);
+                assertEquals(a.get("operacionId").asInt()==h.get("operacionId").asInt()?"INICIAL":"POSTERIOR",a.get("origen").asText());
+            }
+            assertNull(netos.put(id,neto));assertEquals(0,esperado.aplicado().compareTo(neto));
+            assertEquals(esperado.vigente().signum()==0?"REVERTIDO":"VIGENTE",p.get("estado").asText());
+        }
+        var eventos=new HashSet<String>();int offset=0;boolean mas;
+        do {
+            var pagina=c5Get("/api/clientes/"+c+"/credito/movimientos?page="+offset+"&size=3");
+            for(var e:pagina.get("content")) {
+                String tipo=e.get("tipo").asText();int id=e.get("referenciaId").asInt();assertTrue(eventos.add(tipo+":"+id));
+                String tabla=switch(tipo){case "INGRESO_PAGO"->"pago";case "APLICACION_PAGO"->"aplicacion_pago";case "COMPENSACION_APLICACION"->"compensacion_aplicacion";case "REVERSION_PAGO"->"reversion_pago";default->throw new AssertionError("Evento desconocido");};
+                assertEquals(1,scalar("SELECT COUNT(*) FROM dbo."+tabla+" WHERE id="+id));
+                assertTrue(e.get("importe").decimalValue().signum()>0);assertTrue(r.pagos().containsKey(e.get("pagoId").asInt()));
+                String importe=switch(tipo){case "APLICACION_PAGO"->"SELECT monto_aplicado FROM dbo.aplicacion_pago WHERE id="+id;case "REVERSION_PAGO"->"SELECT p.monto FROM dbo.reversion_pago x JOIN dbo.pago p ON p.id=x.pago_id WHERE x.id="+id;default->"SELECT monto FROM dbo."+tabla+" WHERE id="+id;};
+                try(var conn=connection();var st=conn.createStatement();var rs=st.executeQuery(importe)){assertTrue(rs.next());c5Importe(rs.getBigDecimal(1),e.get("importe"));assertFalse(rs.next());}
+                try(var conn=connection();var st=conn.createStatement();var rs=st.executeQuery("SELECT actor_id,tipo,registrado_en FROM dbo.operacion WHERE id="+e.get("operacionId").asInt())) {
+                    assertTrue(rs.next());assertEquals(rs.getInt(1),e.get("actorId").asInt());assertEquals(rs.getString(2),e.get("tipoOperacion").asText());
+                    assertEquals(rs.getTimestamp(3).toLocalDateTime().toInstant(java.time.ZoneOffset.UTC),java.time.Instant.parse(e.get("registradoEn").asText()));
+                }
+            }
+            mas=pagina.get("hasNext").asBoolean();offset++;
+        } while(mas);
+        int esperados=cantidadPagos+scalar("SELECT COUNT(*) FROM dbo.aplicacion_pago a JOIN dbo.pago p ON p.id=a.pago_id JOIN dbo.cobranza co ON co.id=p.cobranza_id WHERE co.cliente_id="+c)
+          +scalar("SELECT COUNT(*) FROM dbo.compensacion_aplicacion x JOIN dbo.aplicacion_pago a ON a.id=x.aplicacion_id JOIN dbo.pago p ON p.id=a.pago_id JOIN dbo.cobranza co ON co.id=p.cobranza_id WHERE co.cliente_id="+c)
+          +scalar("SELECT COUNT(*) FROM dbo.reversion_pago x JOIN dbo.pago p ON p.id=x.pago_id JOIN dbo.cobranza co ON co.id=p.cobranza_id WHERE co.cliente_id="+c);
+        assertEquals(esperados,eventos.size());return r;
+    }
+    private void c5Trazas(List<ComandoC5> cmds) throws Exception {
+        for(var cmd:cmds) {
+            int op=json.readTree(cmd.recibo()).get("operacionId").asInt();
+            try(var conn=connection();var st=conn.createStatement();var rs=st.executeQuery("SELECT actor_id,clave_idempotencia,recibo_json FROM dbo.operacion WHERE id="+op)) {
+                assertTrue(rs.next());assertEquals(users().findByUsername(cmd.actor()).orElseThrow().getId().intValue(),rs.getInt(1));
+                assertEquals(cmd.clave(),rs.getString(2));assertEquals(cmd.recibo(),rs.getString(3));assertFalse(rs.next());
+            }
+            assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.historial_cambio WHERE operacion_id="+op));
+        }
+    }
+    private List<String> c5Snapshot(int c) throws Exception {
+        var filas=new ArrayList<String>();
+        try(var conn=connection();var st=conn.createStatement()) {
+            for(String tabla:List.of("operacion","cobranza","pago","ajuste","aplicacion_pago","compensacion_aplicacion","reversion_pago","historial_cambio"))
+                try(var rs=st.executeQuery("SELECT COUNT(*) FROM dbo."+tabla)){assertTrue(rs.next());filas.add(tabla+":"+rs.getInt(1));}
+            for(String tabla:List.of("cobranza","pago","ajuste","aplicacion_pago","compensacion_aplicacion","reversion_pago","historial_cambio"))
+                try(var rs=st.executeQuery("SELECT * FROM dbo."+tabla+" ORDER BY id")) {
+                    int columnas=rs.getMetaData().getColumnCount();
+                    while(rs.next()){var fila=new StringBuilder(tabla);for(int i=1;i<=columnas;i++)fila.append('|').append(rs.getString(i));filas.add(fila.toString());}
+                }
+            try(var rs=st.executeQuery("SELECT id,version FROM dbo.venta WHERE cliente_id="+c+" ORDER BY id")){while(rs.next())filas.add("guia:"+rs.getInt(1)+":"+rs.getLong(2));}
+            try(var rs=st.executeQuery("SELECT version FROM dbo.cliente WHERE id="+c)){assertTrue(rs.next());filas.add("cliente:"+rs.getLong(1));}
+        }
+        filas.add(c5Leer(c).toString());return List.copyOf(filas);
+    }
+    private void c5Replays(int c,List<ComandoC5> cmds,List<ComandoC5> repetir) throws Exception {
+        var antes=c5Snapshot(c);
+        for(var cmd:repetir) {
+            var r=customer(cmd.metodo(),cmd.ruta(),cmd.body(),cmd.actor(),cmd.clave(),true);
+            assertEquals(cmd.status(),r.statusCode());assertEquals(cmd.recibo(),r.body());assertEquals(antes,c5Snapshot(c));
+        }
+        c5Trazas(cmds);creditoC4Pool();
+    }
+    @Test @Order(79) void movimientosCreditoC5PreservanInstanteUtc() throws Exception {
+        assertEquals(java.time.ZoneId.of("America/Lima"), java.time.ZoneId.systemDefault(),
+                "Ejecutar esta regresion con -Duser.timezone=America/Lima");
+        c5Iniciar();var cmds=new ArrayList<ComandoC5>();int c=c5Cliente(cmds,"c5-temporal");
+        var cmd=c5Comando(cmds,"POST","/api/cobranzas",fifo(c,"10.01"),"seller.test","c5-temporal-pago",201);
+        var recibo=json.readTree(cmd.recibo());int op=recibo.get("operacionId").asInt();
+        var instante=java.time.Instant.parse(recibo.get("registradoEn").asText());
+        assertEquals(0,instante.getNano()%1000,"Precision de microsegundos");
+        try(var conn=connection();var st=conn.createStatement();var rs=st.executeQuery(
+                "SELECT registrado_en FROM dbo.operacion WHERE id="+op)) {
+            assertTrue(rs.next());
+            assertEquals(instante,rs.getTimestamp(1,Calendar.getInstance(TimeZone.getTimeZone("UTC"))).toInstant());
+            assertEquals(instante,rs.getObject(1,java.time.LocalDateTime.class).toInstant(java.time.ZoneOffset.UTC));
+            // Dos contextos de lectura explicitos, sin cambiar la zona global JVM.
+            assertEquals(instante,rs.getTimestamp(1,Calendar.getInstance(TimeZone.getTimeZone("America/Lima")))
+                    .toLocalDateTime().toInstant(java.time.ZoneOffset.UTC));
+        }
+        var movimientos=c5Get("/api/clientes/"+c+"/credito/movimientos").get("content");
+        assertEquals(1,movimientos.size());var movimiento=movimientos.get(0);
+        assertEquals(op,movimiento.get("operacionId").asInt());
+        assertEquals(instante,java.time.Instant.parse(movimiento.get("registradoEn").asText()));
+        assertEquals(recibo.get("fechaPago").asText(),movimiento.get("fechaEfectiva").asText());
+    }
+    @Test @Order(80) void conciliacionC5CicloCompleto() throws Exception {
+        c5Iniciar();var cmds=new ArrayList<ComandoC5>();int c=c5Cliente(cmds,"c5-principal");
+        int g1=c5Guia(cmds,c,"930001","100.01","2026-01-01"),g2=c5Guia(cmds,c,"930002","50.00","2026-01-02");
+        c5Conciliar(c,"150.01","0","0","0",0);
+        var p1=c5Comando(cmds,"POST","/api/cobranzas",cobro(c,g1,"40.00"),"seller.test","c5-p1",201);
+        c5Conciliar(c,"110.01","0","40","0",1);
+        var p2=c5Comando(cmds,"POST","/api/cobranzas",cobro(c,g1,"200.02"),"seller.test","c5-p2",201);
+        int fuente=json.readTree(p2.recibo()).get("pagoId").asInt();c5Conciliar(c,"0","90.01","240.02","0",2);
+        int g3=c5Guia(cmds,c,"930003","120.00","2026-01-03");c5Conciliar(c,"120","90.01","240.02","0",2);
+        var a=c5Comando(cmds,"POST",creditoC4Ruta(c),creditoC4Body(g3,"30.00"),"seller.test","c5-c4-a",201);
+        c5Conciliar(c,"90","60.01","240.02","0",2);
+        var b=c5Comando(cmds,"POST",creditoC4Ruta(c),creditoC4Body(g3,"20.01"),"admin.test","c5-c4-b",201);
+        c5Conciliar(c,"69.99","40","240.02","0",2);
+        for(var cmd:List.of(a,b))assertEquals(fuente,json.readTree(cmd.recibo()).get("aplicaciones").get(0).get("pagoId").asInt());
+        var p3=c5Comando(cmds,"POST","/api/cobranzas",cobro(c,g3,"10.00").replace("2026-01-02","2026-01-04"),"admin.test","c5-p3",201);
+        c5Conciliar(c,"59.99","40","250.02","0",3);
+        int ultimo=json.readTree(p3.recibo()).get("pagoId").asInt();
+        assertEquals(ultimo,c5Get("/api/clientes/"+c+"/estado-cuenta").get("ultimoPago").get("pagoId").asInt());
+        var rev=c5Comando(cmds,"POST",rutaReversion(fuente),MOTIVO_REV,"admin.test","c5-rev",201);
+        var rr=json.readTree(rev.recibo());assertEquals(4,rr.get("aplicaciones").size());
+        var compensaciones=new ArrayList<java.math.BigDecimal>();
+        for(var x:rr.get("aplicaciones"))compensaciones.add(x.get("montoCompensado").decimalValue());
+        assertEquals(0,c5Dinero("160.02").compareTo(compensaciones.stream().reduce(c5Dinero("0"),java.math.BigDecimal::add)));
+        c5Importe(c5Dinero("200.02"),rr.get("montoRevertido"));
+        var finalizado=c5Conciliar(c,"220.01","0","250.02","200.02",3);
+        assertEquals(c5Dinero("60.01"),finalizado.guias().get(g1).saldo());assertEquals(c5Dinero("50"),finalizado.guias().get(g2).saldo());assertEquals(c5Dinero("110"),finalizado.guias().get(g3).saldo());
+        assertEquals(c5Dinero("50"),finalizado.aplicado());assertEquals(c5Dinero("0"),finalizado.pagos().get(fuente).aplicado());
+        assertEquals(ultimo,c5Get("/api/clientes/"+c+"/estado-cuenta").get("ultimoPago").get("pagoId").asInt());
+        c5Replays(c,cmds,List.of(p1,p2,p3,a,b,rev));
+        Files.writeString(Path.of("target/c5-principal-resumen.txt"),finalizado.toString());
+    }
+    @Test @Order(81) void conciliacionC5VariasFuentes() throws Exception {
+        c5Iniciar();var cmds=new ArrayList<ComandoC5>();int c=c5Cliente(cmds,"c5-fuentes");
+        var a=c5Comando(cmds,"POST","/api/cobranzas",fifo(c,"100").replace("2026-01-02","2026-01-01"),"seller.test","c5-fuente-a",201);
+        var b=c5Comando(cmds,"POST","/api/cobranzas",fifo(c,"150"),"seller.test","c5-fuente-b",201);
+        int pa=json.readTree(a.recibo()).get("pagoId").asInt(),pb=json.readTree(b.recibo()).get("pagoId").asInt();
+        int g=c5Guia(cmds,c,"930010","200","2026-01-01");c5Conciliar(c,"200","250","250","0",2);
+        var uso=c5Comando(cmds,"POST",creditoC4Ruta(c),creditoC4Body(g,"180"),"seller.test","c5-dos-fuentes",201);
+        var detalle=json.readTree(uso.recibo()).get("aplicaciones");assertEquals(2,detalle.size());
+        assertEquals(pa,detalle.get(0).get("pagoId").asInt());assertEquals(pb,detalle.get(1).get("pagoId").asInt());
+        c5Importe(c5Dinero("100"),detalle.get(0).get("importeAplicado"));c5Importe(c5Dinero("80"),detalle.get(1).get("importeAplicado"));
+        c5Conciliar(c,"20","70","250","0",2);
+        var rev=c5Comando(cmds,"POST",rutaReversion(pa),MOTIVO_REV,"admin.test","c5-fuente-rev",201);
+        assertEquals(1,json.readTree(rev.recibo()).get("aplicaciones").size());
+        var r=c5Conciliar(c,"120","70","250","100",2);
+        assertEquals(c5Dinero("80"),r.pagos().get(pb).aplicado());assertEquals(c5Dinero("70"),r.pagos().get(pb).disponible());
+        assertEquals(0,scalar("SELECT COUNT(*) FROM dbo.compensacion_aplicacion x JOIN dbo.aplicacion_pago a ON a.id=x.aplicacion_id WHERE a.pago_id="+pb));
+        c5Replays(c,cmds,List.of(a,b,uso,rev));
+    }
+    @Test @Order(82) void conciliacionC5Inactivo() throws Exception {
+        c5Iniciar();var cmds=new ArrayList<ComandoC5>();int c=c5Cliente(cmds,"c5-inactivo");
+        int g1=c5Guia(cmds,c,"930020","100","2026-01-01");
+        var pago=c5Comando(cmds,"POST","/api/cobranzas",cobro(c,g1,"180"),"seller.test","c5-inactivo-pago",201);
+        c5Conciliar(c,"0","80","180","0",1);
+        int g2=c5Guia(cmds,c,"930021","120","2026-01-01");c5Conciliar(c,"120","80","180","0",1);
+        long version=c5Get("/api/clientes/"+c).get("version").asLong();
+        c5Comando(cmds,"PATCH","/api/clientes/"+c+"/estado","{\"version\":"+version+",\"activo\":false,\"motivo\":\"Baja administrativa\"}","admin.test","c5-inactivo-baja",200);
+        var a=c5Comando(cmds,"POST",creditoC4Ruta(c),creditoC4Body(g2,"30"),"seller.test","c5-inactivo-c4-a",201);
+        c5Conciliar(c,"90","50","180","0",1);
+        var b=c5Comando(cmds,"POST",creditoC4Ruta(c),creditoC4Body(g2,"20"),"admin.test","c5-inactivo-c4-b",201);
+        c5Conciliar(c,"70","30","180","0",1);
+        var antes=c5Snapshot(c);
+        assertEquals(409,customer("POST","/api/guias","{\"clienteId\":"+c+",\"numeroGuia\":\"930022\",\"fechaEntrega\":\"2026-01-01\",\"cantidadDocenas\":2,\"importeTotal\":100}","admin.test","c5-inactivo-no-guia",true).statusCode());
+        assertEquals(antes,c5Snapshot(c));assertFalse(c5Get("/api/clientes/"+c).get("activo").asBoolean());
+        c5Replays(c,cmds,List.of(pago,a,b));
+    }
+    @Test @Order(83) void conciliacionC5AjustesPrevios() throws Exception {
+        c5Iniciar();var cmds=new ArrayList<ComandoC5>();int c=c5Cliente(cmds,"c5-ajustes");
+        int g=c5Guia(cmds,c,"930030","100","2026-01-01");
+        var cargo=c5Comando(cmds,"PATCH","/api/guias/"+g+"/importe",importeRequest(0,"110"),"seller.test","c5-cargo",200);
+        c5Conciliar(c,"110","0","0","0",0);
+        long version=c5Get("/api/guias/"+g).get("version").asLong();
+        var abono=c5Comando(cmds,"PATCH","/api/guias/"+g+"/importe",importeRequest(version,"105"),"seller.test","c5-abono",200);
+        var r=c5Conciliar(c,"105","0","0","0",0);
+        assertEquals(c5Dinero("100"),r.guias().get(g).inicial());assertEquals(c5Dinero("105"),r.guias().get(g).vigente());
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.ajuste WHERE venta_id="+g+" AND tipo='CORRECCION_CARGO' AND monto=10"));
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.ajuste WHERE venta_id="+g+" AND tipo='CORRECCION_ABONO' AND monto=5"));
+        var pago=c5Comando(cmds,"POST","/api/cobranzas",cobro(c,g,"40"),"seller.test","c5-ajuste-pago",201);
+        c5Conciliar(c,"65","0","40","0",1);c5Replays(c,cmds,List.of(cargo,abono,pago));
+    }
+    @Test @Order(84) void conciliacionC5CarreraMultiguia() throws Exception {
+        c5Iniciar();var cmds=new ArrayList<ComandoC5>();int c=c5Cliente(cmds,"c5-carrera");
+        var ingreso=c5Comando(cmds,"POST","/api/cobranzas",fifo(c,"200"),"seller.test","c5-carrera-ingreso",201);
+        int p=json.readTree(ingreso.recibo()).get("pagoId").asInt();
+        int g1=c5Guia(cmds,c,"930040","100","2026-01-01"),g2=c5Guia(cmds,c,"930041","100","2026-01-02"),g3=c5Guia(cmds,c,"930042","100","2026-01-03");
+        c5Comando(cmds,"POST",creditoC4Ruta(c),creditoC4Body(g1,"40"),"seller.test","c5-carrera-uso-a",201);
+        c5Comando(cmds,"POST",creditoC4Ruta(c),creditoC4Body(g2,"30"),"admin.test","c5-carrera-uso-b",201);
+        c5Conciliar(c,"230","130","200","0",1);
+        var rev=customerRequest("POST",rutaReversion(p),MOTIVO_REV,"admin.test","c5-carrera-rev",true);
+        var uso=customerRequest("POST",creditoC4Ruta(c),creditoC4Body(g3,"50"),"seller.test","c5-carrera-nuevo",true);
+        var r=creditoC4Competir(rev,uso,context.getBean(com.lionsun.cobranzas.service.ReversionPagoService.class),context.getBean(com.lionsun.cobranzas.service.AplicacionCreditoService.class));
+        Files.writeString(Path.of("target/c5-carrera.txt"),"reversion="+r.get(0).statusCode()+"\nconsumo="+r.get(1).statusCode());
+        assertEquals(201,r.get(0).statusCode(),r.get(0).body());assertTrue(List.of(201,409).contains(r.get(1).statusCode()),r.get(1).body());
+        var comandoRev=new ComandoC5("POST",rutaReversion(p),MOTIVO_REV,"admin.test","c5-carrera-rev",r.get(0).body(),201);cmds.add(comandoRev);
+        var replays=new ArrayList<ComandoC5>();replays.add(comandoRev);
+        if(r.get(1).statusCode()==201) {
+            var comandoUso=new ComandoC5("POST",creditoC4Ruta(c),creditoC4Body(g3,"50"),"seller.test","c5-carrera-nuevo",r.get(1).body(),201);cmds.add(comandoUso);replays.add(comandoUso);
+        } else assertEquals(0,scalar("SELECT COUNT(*) FROM dbo.operacion WHERE clave_idempotencia='c5-carrera-nuevo'"));
+        var fin=c5Conciliar(c,"300","0","200","200",1);
+        assertEquals(c5Dinero("0"),fin.pagos().get(p).aplicado());
+        assertEquals(r.get(1).statusCode()==201?3:2,json.readTree(r.get(0).body()).get("aplicaciones").size());
+        c5Replays(c,cmds,replays);
+    }
     private void creditoC4Bootstrap() {
         if(users().findByUsername("admin.test").isEmpty())bootstrapCreatesOneAdministratorAndStoresOnlyBcrypt();
     }

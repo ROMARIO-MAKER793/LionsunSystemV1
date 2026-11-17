@@ -42,7 +42,7 @@ public interface PagoRepository extends JpaRepository<Pago,Integer> {
   String getTipo(); Integer getReferenciaId(); Integer getPagoId(); String getCodigoPago();
   Integer getCobranzaId(); Integer getGuiaId(); Integer getAplicacionId(); Integer getOperacionId();
   String getTipoOperacion(); Integer getActorId(); java.time.LocalDate getFechaEfectiva();
-  java.time.LocalDateTime getRegistradoEn(); java.math.BigDecimal getImporte();
+  String getRegistradoEnUtc(); java.math.BigDecimal getImporte();
  }
  @Query(value="""
   WITH eventos AS (
@@ -63,7 +63,8 @@ public interface PagoRepository extends JpaRepository<Pago,Integer> {
    FROM dbo.reversion_pago r JOIN dbo.pago p ON p.id=r.pago_id
    JOIN dbo.cobranza co ON co.id=p.cobranza_id WHERE co.cliente_id=:clienteId
   )
-  SELECT e.*,p.codigo_unico codigoPago,o.tipo tipoOperacion,o.actor_id actorId,o.registrado_en registradoEn
+  SELECT e.*,p.codigo_unico codigoPago,o.tipo tipoOperacion,o.actor_id actorId,
+   CONVERT(varchar(27),o.registrado_en,126) registradoEnUtc
   FROM eventos e JOIN dbo.pago p ON p.id=e.pagoId JOIN dbo.operacion o ON o.id=e.operacionId
   ORDER BY o.registrado_en DESC,o.id DESC,e.tipo ASC,e.referenciaId DESC
   OFFSET :offset ROWS FETCH NEXT :limite ROWS ONLY
