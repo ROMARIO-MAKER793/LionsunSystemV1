@@ -1458,6 +1458,212 @@ class LionsunSystemV1ApplicationIT {
             assertEquals(500,get("/api/clientes/"+c+"/estado-cuenta","seller.test",password).statusCode());
         } finally {ejecutarSql("DELETE dbo.compensacion_aplicacion WHERE aplicacion_id="+app+" AND operacion_id="+op);}
     }
+    @Test @Order(60) void cobranzaCreditoC3Preparacion() throws Exception {
+        if(users().findByUsername("admin.test").isEmpty())bootstrapCreatesOneAdministratorAndStoresOnlyBcrypt();
+        assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+        Files.writeString(Path.of("target/c3-preparacion-etapas.txt"),"inicio\n");
+        // Mismo fixture que falló antes de entrar a manualRollbackCompleto.
+        int c=crearClienteBusqueda("Manual rollback",null,"manual-rollback-client");
+        Files.writeString(Path.of("target/c3-preparacion-etapas.txt"),"cliente creado\n",StandardOpenOption.APPEND);
+        int a=guiaCobro(c,"850010");
+        Files.writeString(Path.of("target/c3-preparacion-etapas.txt"),"primera guía creada\n",StandardOpenOption.APPEND);
+        int b=guiaCobro(c,"850011");
+        assertEquals(100,getJsonGuia("/api/guias/"+a).get("saldoPendiente").asInt());
+        assertEquals(100,getJsonGuia("/api/guias/"+b).get("saldoPendiente").asInt());
+        var pool=context.getBean(HikariDataSource.class).getHikariPoolMXBean();
+        assertEquals(0,pool.getActiveConnections());assertEquals(0,pool.getThreadsAwaitingConnection());
+        try(var conn=connection();var st=conn.createStatement();var rs=st.executeQuery(
+            "SELECT COUNT(*) FROM sys.dm_exec_sessions WHERE database_id=DB_ID() AND session_id<>@@SPID AND is_user_process=1 AND open_transaction_count>0")) {
+            assertTrue(conn.getAutoCommit());assertTrue(rs.next());assertEquals(0,rs.getInt(1));
+        }
+        Files.writeString(Path.of("target/c3-preparacion-etapas.txt"),"dos guías; sin transacciones abiertas ni conexiones prestadas\n",StandardOpenOption.APPEND);
+    }
+    @Test @Order(61) void cobranzaCreditoC3DistribucionYConsultas() throws Exception {
+        habilitarSnapshotEfimero();
+        int c=crearClienteBusqueda("C3 prioridad",null,"c3-cliente");
+        int a=guiaCobro(c,"910123"),b=guiaCobro(c,"910100"),d=guiaCobro(c,"910110");
+        assertEquals(200,customer("PATCH","/api/guias/"+a,"{\"version\":0,\"motivo\":\"Entrega\",\"fechaEntrega\":\"2026-02-01\"}","seller.test","c3-fecha",true).statusCode());
+        // Crédito anterior de dinero real: no debe consumirse al recibir otro pago.
+        int previo=crearClienteBusqueda("C3 sin deuda",null,"c3-vacio");
+        var ingreso=customer("POST","/api/cobranzas",fifo(previo,"25.15"),"seller.test","c3-credito-previo",true);
+        assertEquals(201,ingreso.statusCode(),ingreso.body());
+        var sinApps=json.readTree(ingreso.body());assertEquals(4,sinApps.get("versionContrato").asInt());assertEquals(0,sinApps.get("aplicaciones").size());
+        assertEquals("FIFO",sinApps.get("modoDistribucion").asText());
+        assertEquals(0,new java.math.BigDecimal("25.15").compareTo(sinApps.get("creditoGenerado").decimalValue()));
+        assertEquals(0,json.readTree(get("/api/cobranzas/"+sinApps.get("cobranzaId").asInt(),"seller.test",password).body()).get("pago").get("aplicaciones").size());
+        int nueva=guiaCobro(previo,"910120");
+        var nuevo=customer("POST","/api/cobranzas",cobro(previo,nueva,"10"),"seller.test","c3-no-consumo",true);
+        assertEquals(201,nuevo.statusCode());assertEquals(90,json.readTree(nuevo.body()).get("saldoPendiente").asInt());
+        assertEquals(0,new java.math.BigDecimal("25.15").compareTo(json.readTree(get("/api/clientes/"+previo+"/credito","seller.test",password).body()).get("creditoDisponibleTotal").decimalValue()));
+        assertEquals(ingreso.body(),customer("POST","/api/cobranzas",fifo(previo,"25.150"),"seller.test","c3-credito-previo",true).body());
+        var respuesta=customer("POST","/api/cobranzas",cobro(c,a,"250"),"seller.test","c3-prioridad",true);
+        assertEquals(201,respuesta.statusCode(),respuesta.body());var recibo=json.readTree(respuesta.body());
+        assertEquals(4,recibo.get("versionContrato").asInt());assertEquals("GUIA",recibo.get("modoDistribucion").asText());
+        var apps=recibo.get("aplicaciones");assertEquals(3,apps.size());
+        assertEquals(List.of(a,b,d),java.util.stream.IntStream.range(0,3).map(i->apps.get(i).get("guiaId").asInt()).boxed().toList());
+        assertEquals(List.of(100,100,50),java.util.stream.IntStream.range(0,3).map(i->apps.get(i).get("importeAplicado").asInt()).boxed().toList());
+        assertEquals(250,recibo.get("importeTotalAplicado").asInt());assertEquals(0,recibo.get("creditoGenerado").asInt());
+        assertEquals(50,deudaHttp(get("/api/clientes/deudores?size=100","seller.test",password).body(),c));
+        // Seleccionada saldada: omitir aplicación cero y repartir a la deuda restante.
+        var excedente=customer("POST","/api/cobranzas",cobro(c,a,"70.25").replace("\"monto\"","\"modoDistribucion\":\"GUIA\",\"monto\""),"admin.test","c3-saldada",true);
+        assertEquals(201,excedente.statusCode(),excedente.body());var rem=json.readTree(excedente.body());
+        assertEquals(1,rem.get("aplicaciones").size());assertEquals(d,rem.get("aplicaciones").get(0).get("guiaId").asInt());
+        assertEquals(0,new java.math.BigDecimal("20.25").compareTo(rem.get("creditoGenerado").decimalValue()));
+        var cuenta=json.readTree(get("/api/clientes/"+c+"/estado-cuenta","seller.test",password).body());
+        assertEquals(0,cuenta.get("deudaPendienteTotal").asInt());assertEquals(0,new java.math.BigDecimal("20.25").compareTo(cuenta.get("creditoDisponible").decimalValue()));
+        for(String ruta:List.of("/api/clientes/"+c+"/cobranzas","/api/clientes/"+c+"/credito","/api/clientes/"+c+"/credito/movimientos"))assertEquals(200,get(ruta,"seller.test",password).statusCode());
+        int pago=rem.get("pagoId").asInt();
+        assertEquals(201,customer("POST",rutaReversion(pago),MOTIVO_REV,"admin.test","c3-rev",true).statusCode());
+        assertEquals(excedente.body(),customer("POST","/api/cobranzas",cobro(c,a,"70.25"),"admin.test","c3-saldada",true).body());
+        cuenta=json.readTree(get("/api/clientes/"+c+"/estado-cuenta","seller.test",password).body());assertEquals(50,cuenta.get("deudaPendienteTotal").asInt());assertEquals(0,cuenta.get("creditoDisponible").asInt());
+        assertEquals(50,deudaHttp(get("/api/clientes/deudores?size=100","seller.test",password).body(),c));
+        int vacio=crearClienteBusqueda("C3 FIFO exceso",null,"c3-fifo-cliente");guiaCobro(vacio,"910121");
+        var fifo=customer("POST","/api/cobranzas",fifo(vacio,"150.01"),"seller.test","c3-fifo-exceso",true);
+        assertEquals(201,fifo.statusCode());assertEquals(0,new java.math.BigDecimal("50.01").compareTo(json.readTree(fifo.body()).get("creditoGenerado").decimalValue()));
+        for(String monto:List.of("1.001","0","-1"))assertEquals(400,customer("POST","/api/cobranzas",fifo(vacio,monto),"seller.test","c3-invalido",true).statusCode());
+        assertEquals(409,customer("POST","/api/cobranzas",fifo(vacio,"150.02"),"seller.test","c3-fifo-exceso",true).statusCode());
+    }
+    @Test @Order(64) void cobranzaCreditoC3Inactivos() throws Exception {
+        if(users().findByUsername("admin.test").isEmpty())bootstrapCreatesOneAdministratorAndStoresOnlyBcrypt();
+        int c=crearClienteBusqueda("C3 inactivo",null,"c3-inactivo");
+        int g=guiaCobro(c,"910140");ejecutarSql("UPDATE dbo.cliente SET activo=0 WHERE id="+c);
+        var parcial=customer("POST","/api/cobranzas",cobro(c,g,"30"),"seller.test","c3-inactivo-parcial",true);
+        assertEquals(201,parcial.statusCode(),parcial.body());assertEquals(70,json.readTree(parcial.body()).get("saldoPendiente").asInt());
+        var exceso=customer("POST","/api/cobranzas",fifo(c,"100"),"seller.test","c3-inactivo-exceso",true);
+        assertEquals(201,exceso.statusCode(),exceso.body());var recibo=json.readTree(exceso.body());
+        assertEquals(70,recibo.get("importeTotalAplicado").asInt());assertEquals(30,recibo.get("creditoGenerado").asInt());
+        var tablas=List.of("operacion","cobranza","pago","aplicacion_pago","historial_cambio");
+        var antes=new ArrayList<Integer>();for(String t:tablas)antes.add(scalar("SELECT COUNT(*) FROM dbo."+t));
+        for(String body:List.of(fifo(c,"10"),cobro(c,g,"10")))
+            assertEquals(403,customer("POST","/api/cobranzas",body,"seller.test","c3-inactivo-denegado",true).statusCode());
+        for(int i=0;i<tablas.size();i++)assertEquals(antes.get(i),scalar("SELECT COUNT(*) FROM dbo."+tablas.get(i)));
+        // Replay se resuelve antes de aplicar la política al estado actual sin deuda.
+        assertEquals(30,json.readTree(get("/api/clientes/"+c+"/credito","seller.test",password).body()).get("creditoDisponibleTotal").asInt());
+        assertEquals(exceso.body(),customer("POST","/api/cobranzas",fifo(c,"100.00"),"seller.test","c3-inactivo-exceso",true).body());
+        var admin=customer("POST","/api/cobranzas",fifo(c,"10"),"admin.test","c3-inactivo-denegado",true);
+        assertEquals(201,admin.statusCode(),admin.body());assertEquals(0,json.readTree(admin.body()).get("aplicaciones").size());
+        assertEquals(40,json.readTree(get("/api/clientes/"+c+"/credito","seller.test",password).body()).get("creditoDisponibleTotal").asInt());
+        // Nueva guía sigue rechazada para ambos roles; el permiso de cobrar no reactiva al cliente.
+        String nueva="{\"clienteId\":"+c+",\"numeroGuia\":\"910141\",\"fechaEntrega\":\"2026-01-01\",\"cantidadDocenas\":2,\"importeTotal\":100}";
+        for(String actor:List.of("seller.test","admin.test"))assertEquals(409,customer("POST","/api/guias",nueva,actor,"c3-inactivo-guia",true).statusCode());
+        int exacto=crearClienteBusqueda("C3 inactivo exacto",null,"c3-inactivo-exacto");int e=guiaCobro(exacto,"910142");
+        ejecutarSql("UPDATE dbo.cliente SET activo=0 WHERE id="+exacto);
+        var pago=customer("POST","/api/cobranzas",cobro(exacto,e,"100"),"seller.test","c3-inactivo-exacto-pago",true);
+        assertEquals(201,pago.statusCode());assertEquals(1,json.readTree(pago.body()).get("versionContrato").asInt());
+        assertEquals(0,getJsonGuia("/api/guias/"+e).get("saldoPendiente").asInt());
+        int vacio=crearClienteBusqueda("C3 inactivo sin guías",null,"c3-inactivo-vacio");ejecutarSql("UPDATE dbo.cliente SET activo=0 WHERE id="+vacio);
+        assertEquals(403,customer("POST","/api/cobranzas",fifo(vacio,"5"),"seller.test","c3-inactivo-vacio-v",true).statusCode());
+        assertEquals(201,customer("POST","/api/cobranzas",fifo(vacio,"5"),"admin.test","c3-inactivo-vacio-a",true).statusCode());
+        assertEquals(5,json.readTree(get("/api/clientes/"+vacio+"/credito","seller.test",password).body()).get("creditoDisponibleTotal").asInt());
+        var pool=context.getBean(HikariDataSource.class).getHikariPoolMXBean();
+        assertEquals(0,pool.getActiveConnections());assertEquals(0,pool.getThreadsAwaitingConnection());
+    }
+    @Test @Order(63) void cobranzaCreditoC3RollbackSinAplicaciones() throws Exception {
+        if(users().findByUsername("admin.test").isEmpty())bootstrapCreatesOneAdministratorAndStoresOnlyBcrypt();
+        int c=crearClienteBusqueda("C3 rollback",null,"c3-rollback-cliente");
+        for(String tabla:List.of("historial_cambio","operacion")) {
+            var creditoAntes=json.readTree(get("/api/clientes/"+c+"/credito","seller.test",password).body()).get("creditoDisponibleTotal").decimalValue();
+            var tablas=List.of("operacion","cobranza","pago","aplicacion_pago","historial_cambio");
+            var antes=new ArrayList<Integer>();for(String t:tablas)antes.add(scalar("SELECT COUNT(*) FROM dbo."+t));
+            String check=tabla.equals("historial_cambio")?"pago_id IS NULL":"tipo<>'REGISTRAR_COBRANZA' OR recibo_json='{}'";
+            ejecutarSql("ALTER TABLE dbo."+tabla+" WITH NOCHECK ADD CONSTRAINT ck_c3_failure CHECK("+check+")");
+            try {
+                assertEquals(500,customer("POST","/api/cobranzas",fifo(c,"1.25"),"seller.test","c3-rollback-"+tabla,true).statusCode());
+                for(int i=0;i<tablas.size();i++)assertEquals(antes.get(i),scalar("SELECT COUNT(*) FROM dbo."+tablas.get(i)));
+                assertEquals(0,creditoAntes.compareTo(json.readTree(get("/api/clientes/"+c+"/credito","seller.test",password).body()).get("creditoDisponibleTotal").decimalValue()));
+            } finally {ejecutarSql("ALTER TABLE dbo."+tabla+" DROP CONSTRAINT ck_c3_failure");}
+            var ok=customer("POST","/api/cobranzas",fifo(c,"1.25"),"seller.test","c3-rollback-"+tabla,true);
+            assertEquals(201,ok.statusCode());assertEquals(0,json.readTree(ok.body()).get("aplicaciones").size());
+        }
+        var pagos=json.readTree(get("/api/clientes/"+c+"/credito","seller.test",password).body());
+        int pago=pagos.get("content").get(0).get("pagoId").asInt();
+        var rev=customer("POST",rutaReversion(pago),MOTIVO_REV,"admin.test","c3-rev-vacio",true);
+        assertEquals(201,rev.statusCode(),rev.body());assertEquals(0,json.readTree(rev.body()).get("aplicaciones").size());
+        var pool=context.getBean(HikariDataSource.class).getHikariPoolMXBean();
+        assertEquals(0,pool.getActiveConnections());assertEquals(0,pool.getThreadsAwaitingConnection());
+    }
+    @Test @Order(62) void cobranzaCreditoC3Carrera() throws Exception {
+        Files.writeString(Path.of("target/c3-replay-diagnostico.txt"),"");
+        var csrf=context.getBean(org.springframework.security.web.SecurityFilterChain.class).getFilters().stream()
+            .filter(f->f instanceof org.springframework.security.web.csrf.CsrfFilter)
+            .map(f->(org.springframework.security.web.csrf.CsrfFilter)f).findFirst().orElseThrow();
+        var handler=(org.springframework.security.web.csrf.CsrfTokenRequestHandler)org.springframework.test.util.ReflectionTestUtils.getField(csrf,"requestHandler");
+        var denied=(org.springframework.security.web.access.AccessDeniedHandler)org.springframework.test.util.ReflectionTestUtils.getField(csrf,"accessDeniedHandler");
+        csrf.setRequestHandler(new org.springframework.security.web.csrf.CsrfTokenRequestHandler() {
+            public void handle(jakarta.servlet.http.HttpServletRequest r,jakarta.servlet.http.HttpServletResponse s,java.util.function.Supplier<org.springframework.security.web.csrf.CsrfToken> t) {handler.handle(r,s,t);}
+            public String resolveCsrfTokenValue(jakarta.servlet.http.HttpServletRequest r,org.springframework.security.web.csrf.CsrfToken t) {
+                String actual=handler.resolveCsrfTokenValue(r,t);
+                if(r.getHeader("X-C3-Diagnostico")!=null) {
+                    boolean cookie=r.getCookies()!=null && Arrays.stream(r.getCookies()).anyMatch(c->c.getName().equals("XSRF-TOKEN"));
+                    diagnosticoReplay("header="+(r.getHeader(t.getHeaderName())!=null)+" cookie="+cookie+" contextoCoincide="+Objects.equals(actual,t.getToken()));
+                }
+                return actual;
+            }
+        });
+        csrf.setAccessDeniedHandler((r,s,e)->{if(r.getHeader("X-C3-Diagnostico")!=null)diagnosticoReplay("origen=CSRF excepcion="+e.getClass().getSimpleName()+" controlador=false servicio=false");denied.handle(r,s,e);});
+        context.addApplicationListener(event->{if(event instanceof org.springframework.security.authorization.event.AuthorizationDeniedEvent<?>)diagnosticoReplay("evento=AuthorizationDeniedEvent");});
+        try {
+        if(users().findByUsername("admin.test").isEmpty())bootstrapCreatesOneAdministratorAndStoresOnlyBcrypt();
+        carreraCobranzaCreditoC3(false);
+        carreraCobranzaCreditoC3(true);
+        } finally {csrf.setRequestHandler(handler);csrf.setAccessDeniedHandler(denied);}
+    }
+    private void diagnosticoReplay(String marcador) {
+        try {Files.writeString(Path.of("target/c3-replay-diagnostico.txt"),marcador+"\n",StandardOpenOption.APPEND);}
+        catch(java.io.IOException e) {throw new java.io.UncheckedIOException(e);}
+    }
+    private void carreraCobranzaCreditoC3(boolean inactivo) throws Exception {
+        int c=crearClienteBusqueda("C3 carrera "+inactivo,null,"c3-race-cliente-"+inactivo),g=guiaCobro(c,inactivo?"910131":"910130");
+        if(inactivo)ejecutarSql("UPDATE dbo.cliente SET activo=0 WHERE id="+c);
+        var httpA=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
+        var httpB=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
+        var a=ownCsrf(httpA,customerRequest("POST","/api/cobranzas",cobro(c,g,"150"),"seller.test","c3-race-a-"+inactivo,true));
+        var b=ownCsrf(httpB,customerRequest("POST","/api/cobranzas",fifo(c,"150"),inactivo?"seller.test":"admin.test","c3-race-b-"+inactivo,true));
+        // Sincronizar antes de cualquier transacción SQL, nunca retener una
+        // reserva de operación esperando que la otra transacción avance.
+        var proxy=(org.springframework.aop.framework.Advised)context.getBean(com.lionsun.cobranzas.service.PagoService.class);
+        var entradas=new java.util.concurrent.CountDownLatch(2);
+        var advisor=new org.springframework.aop.support.DefaultPointcutAdvisor((org.aopalliance.intercept.MethodInterceptor)inv->{
+            if(inv.getMethod().getName().equals("registrar")) {
+                diagnosticoReplay("servicio=true controlador="+StackWalker.getInstance().walk(frames->frames.anyMatch(f->f.getClassName().equals("com.lionsun.cobranzas.controller.CobranzaController") && f.getMethodName().equals("registrar"))));
+                assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+                entradas.countDown();if(!entradas.await(10,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("No llegaron ambos comandos al servicio");
+            }
+            return inv.proceed();
+        });
+        proxy.addAdvisor(0,advisor);
+        try {
+            var fa=httpA.sendAsync(a,HttpResponse.BodyHandlers.ofString());var fb=httpB.sendAsync(b,HttpResponse.BodyHandlers.ofString());
+            var ra=fa.get(30,java.util.concurrent.TimeUnit.SECONDS);var rb=fb.get(30,java.util.concurrent.TimeUnit.SECONDS);
+            Files.writeString(Path.of("target/c3-carrera-"+inactivo+".txt"),"A="+ra.statusCode()+"\nB="+rb.statusCode());
+            assertEquals(inactivo?List.of(201,403):List.of(201,201),List.of(ra.statusCode(),rb.statusCode()).stream().sorted().toList(),ra.body()+rb.body());
+            assertEquals(100,scalar("SELECT SUM(monto_aplicado) FROM dbo.aplicacion_pago WHERE venta_id="+g));
+            assertEquals(inactivo?1:2,scalar("SELECT COUNT(*) FROM dbo.pago p JOIN dbo.cobranza c ON c.id=p.cobranza_id WHERE c.cliente_id="+c));
+            assertEquals(inactivo?50:200,json.readTree(get("/api/clientes/"+c+"/credito","seller.test",password).body()).get("creditoDisponibleTotal").asInt());
+            assertEquals(0,getJsonGuia("/api/guias/"+g).get("saldoPendiente").asInt());
+            var original=ra.statusCode()==201?a:b;
+            var httpReplay=ra.statusCode()==201?httpA:httpB;
+            // La petición anterior no garantiza conservar cookie CSRF. Renovar
+            // el contexto con el MISMO cliente, sin cambiar identidad/clave/body.
+            var replayRequest=HttpRequest.newBuilder(ownCsrf(httpReplay,original),(n,v)->true).header("X-C3-Diagnostico","replay").build();
+            assertTrue(original.headers().firstValue("Authorization").equals(replayRequest.headers().firstValue("Authorization")),"Misma identidad en replay");
+            assertEquals(original.headers().firstValue("Idempotency-Key"),replayRequest.headers().firstValue("Idempotency-Key"));
+            assertTrue(original.bodyPublisher().orElseThrow()==replayRequest.bodyPublisher().orElseThrow(),"Mismo payload en replay");
+            var replay=httpReplay.send(replayRequest,HttpResponse.BodyHandlers.ofString());
+            diagnosticoReplay("replayHttp="+replay.statusCode()+" pagos="+scalar("SELECT COUNT(*) FROM dbo.pago p JOIN dbo.cobranza c ON c.id=p.cobranza_id WHERE c.cliente_id="+c));
+            assertEquals(ra.statusCode()==201?ra.body():rb.body(),replay.body());
+            assertEquals(201,replay.statusCode());
+            assertEquals(inactivo?1:2,scalar("SELECT COUNT(*) FROM dbo.pago p JOIN dbo.cobranza c ON c.id=p.cobranza_id WHERE c.cliente_id="+c));
+            assertEquals(100,scalar("SELECT SUM(monto_aplicado) FROM dbo.aplicacion_pago WHERE venta_id="+g));
+            assertEquals(inactivo?1:2,scalar("SELECT COUNT(*) FROM dbo.historial_cambio h JOIN dbo.pago p ON p.id=h.pago_id JOIN dbo.cobranza c ON c.id=p.cobranza_id WHERE c.cliente_id="+c));
+            if(inactivo) {
+                String perdedora=ra.statusCode()==403?"c3-race-a-true":"c3-race-b-true";
+                assertEquals(0,scalar("SELECT COUNT(*) FROM dbo.operacion WHERE clave_idempotencia='"+perdedora+"'"));
+            }
+            var pool=context.getBean(HikariDataSource.class).getHikariPoolMXBean();
+            assertEquals(0,pool.getActiveConnections());assertEquals(0,pool.getThreadsAwaitingConnection());
+        } finally {proxy.removeAdvisor(advisor);}
+    }
     @Test @Order(26) void cobranzaSimpleAtomica() throws Exception {
         int cliente=crearClienteBusqueda("Cliente cobros",null,"cobro-cliente");
         int id=guiaCobro(cliente,"820001");String body=cobro(cliente,id,"40.00");
@@ -1469,7 +1675,7 @@ class LionsunSystemV1ApplicationIT {
         for(String monto:List.of("0","-1","1.001","100000000000000000.00"))
             assertEquals(400,customer("POST","/api/cobranzas",cobro(cliente,id,monto),"seller.test","invalid-money",true).statusCode());
         assertEquals(400,customer("POST","/api/cobranzas",body.replace("2026-01-02","2999-01-01"),"seller.test","future",true).statusCode());
-        assertEquals(409,customer("POST","/api/cobranzas",cobro(cliente,id,"101"),"seller.test","over",true).statusCode());
+        // Los excedentes se verifican en C3; aquí se conserva el escenario histórico parcial.
         int otro=crearClienteBusqueda("Otro cobros",null,"cobro-otro");
         assertEquals(409,customer("POST","/api/cobranzas",cobro(otro,id,"40"),"seller.test","wrong-client",true).statusCode());
         // Se permite cobrar deuda de un cliente inactivo.
@@ -1522,8 +1728,9 @@ class LionsunSystemV1ApplicationIT {
         var a=customerRequest("POST","/api/cobranzas",cobro(cliente,id,"70"),"seller.test","race-pay-a",true);
         var b=customerRequest("POST","/api/cobranzas",cobro(cliente,id,"70"),"admin.test","race-pay-b",true);
         var race=competing(a,b,"SELECT id FROM dbo.venta WITH (UPDLOCK,HOLDLOCK) WHERE id="+id);
-        assertEquals(List.of(201,409),race.stream().map(HttpResponse::statusCode).sorted().toList());
-        assertEquals(30,getJsonGuia("/api/guias/"+id).get("saldoPendiente").asInt());
+        assertEquals(List.of(201,201),race.stream().map(HttpResponse::statusCode).sorted().toList());
+        assertEquals(0,getJsonGuia("/api/guias/"+id).get("saldoPendiente").asInt());
+        assertEquals(40,json.readTree(get("/api/clientes/"+cliente+"/credito","seller.test",password).body()).get("creditoDisponibleTotal").asInt());
         int misma=guiaCobro(cliente,"820011");
         a=customerRequest("POST","/api/cobranzas",cobro(cliente,misma,"30"),"seller.test","race-pay-same",true);
         race=competing(a,a,"SELECT id FROM dbo.operacion WITH (TABLOCKX,HOLDLOCK)");
@@ -1538,8 +1745,8 @@ class LionsunSystemV1ApplicationIT {
             race=competing(a,b,"SELECT id FROM dbo.venta WITH (UPDLOCK,HOLDLOCK) WHERE id="+guia);
             var vista=getJsonGuia("/api/guias/"+guia);
             assertTrue(vista.get("saldoPendiente").asInt()>=0);
-            if(race.get(0).statusCode()==201) { if(monetaria)assertEquals(409,race.get(1).statusCode()); else assertTrue(List.of(200,409).contains(race.get(1).statusCode())); }
-            else {assertTrue(monetaria);assertEquals(409,race.get(0).statusCode());assertEquals(200,race.get(1).statusCode());}
+            assertEquals(201,race.get(0).statusCode());
+            assertTrue(List.of(200,409).contains(race.get(1).statusCode()));
             assertEquals(409,customer("PATCH",path,body,"admin.test","stale-"+guia,true).statusCode());
         }
     }    @Test @Order(28) void lecturasRetienenBloqueoFrenteAPagos() throws Exception {
@@ -1601,7 +1808,7 @@ class LionsunSystemV1ApplicationIT {
                 assertEquals(versiones,List.of(getJsonGuia("/api/guias/"+nueva),getJsonGuia("/api/guias/"+antigua),getJsonGuia("/api/guias/"+empate)));
             } finally {ejecutarSql("ALTER TABLE dbo."+fallo+" DROP CONSTRAINT ck_fifo_failure");}
         }
-        assertEquals(409,customer("POST","/api/cobranzas",fifo(cliente,"301"),"seller.test","fifo-over",true).statusCode());
+        // El exceso ya es válido en C3; no consumir estas guías antes del escenario histórico.
         assertEquals(400,customer("POST","/api/cobranzas",fifo(cliente,"1").replace("\"modoDistribucion\"","\"guiaId\":"+nueva+",\"modoDistribucion\""),"seller.test","fifo-ambiguous",true).statusCode());
         var response=customer("POST","/api/cobranzas",fifo(cliente,"250"),"seller.test","fifo-retry-operacion",true);
         assertEquals(201,response.statusCode(),response.body());
@@ -1622,9 +1829,10 @@ class LionsunSystemV1ApplicationIT {
         assertEquals(nueva,json.readTree(ultimo.body()).get("aplicaciones").get(0).get("guiaId").asInt());
         assertEquals(response.body(),customer("POST","/api/cobranzas",fifo(cliente,"250.0"),"seller.test","fifo-retry-operacion",true).body());
         assertEquals(409,customer("POST","/api/cobranzas",fifo(cliente,"249"),"seller.test","fifo-retry-operacion",true).statusCode());
-        assertEquals(409,customer("POST","/api/cobranzas",fifo(cliente,"1"),"seller.test","fifo-sin-saldo",true).statusCode());
+        assertEquals(403,customer("POST","/api/cobranzas",fifo(cliente,"1"),"seller.test","fifo-sin-saldo",true).statusCode());
         int vacio=crearClienteBusqueda("FIFO vacio",null,"fifo-vacio");
-        assertEquals(409,customer("POST","/api/cobranzas",fifo(vacio,"1"),"seller.test","fifo-vacio-pago",true).statusCode());
+        var credito=customer("POST","/api/cobranzas",fifo(vacio,"1"),"seller.test","fifo-vacio-pago",true);
+        assertEquals(201,credito.statusCode());assertEquals(1,json.readTree(credito.body()).get("creditoGenerado").asInt());
     }
     @Test @Order(30) void fifoConcurrencia() throws Exception {
         int cliente=crearClienteBusqueda("FIFO carreras",null,"fifo-race-cliente");
@@ -1632,21 +1840,21 @@ class LionsunSystemV1ApplicationIT {
         var one=customerRequest("POST","/api/cobranzas",fifo(cliente,"150"),"seller.test","fifo-race-a",true);
         var two=customerRequest("POST","/api/cobranzas",fifo(cliente,"150"),"admin.test","fifo-race-b",true);
         var race=competing(one,two,"SELECT id FROM dbo.cliente WITH (UPDLOCK,HOLDLOCK) WHERE id="+cliente);
-        assertEquals(List.of(201,409),race.stream().map(HttpResponse::statusCode).sorted().toList());
-        assertEquals(0,getJsonGuia("/api/guias/"+a).get("saldoPendiente").asInt());assertEquals(50,getJsonGuia("/api/guias/"+b).get("saldoPendiente").asInt());
+        assertEquals(List.of(201,201),race.stream().map(HttpResponse::statusCode).sorted().toList());
+        assertEquals(0,getJsonGuia("/api/guias/"+a).get("saldoPendiente").asInt());assertEquals(0,getJsonGuia("/api/guias/"+b).get("saldoPendiente").asInt());
+        assertEquals(100,json.readTree(get("/api/clientes/"+cliente+"/credito","seller.test",password).body()).get("creditoDisponibleTotal").asInt());
         // Un segundo pago suficiente debe recalcular y omitir la primera guia ya liquidada.
         one=customerRequest("POST","/api/cobranzas",fifo(cliente,"30"),"seller.test","fifo-race-c",true);
         two=customerRequest("POST","/api/cobranzas",fifo(cliente,"20"),"admin.test","fifo-race-d",true);
         race=competing(one,two,"SELECT id FROM dbo.cliente WITH (UPDLOCK,HOLDLOCK) WHERE id="+cliente);
         assertEquals(List.of(201,201),race.stream().map(HttpResponse::statusCode).toList());
-        for(var respuesta:race){var apps=json.readTree(respuesta.body()).get("aplicaciones");assertEquals(1,apps.size());assertEquals(b,apps.get(0).get("guiaId").asInt());}
+        for(var respuesta:race){var apps=json.readTree(respuesta.body()).get("aplicaciones");assertEquals(0,apps.size());}
         int otro=crearClienteBusqueda("FIFO correccion",null,"fifo-corr-cliente");
         int x=guiaCobro(otro,"830012"),y=guiaCobro(otro,"830013");
         one=customerRequest("POST","/api/cobranzas",fifo(otro,"150"),"seller.test","fifo-corr-pago",true);
         two=customerRequest("PATCH","/api/guias/"+x+"/importe",importeRequest(0,"20"),"admin.test","fifo-corr-importe",true);
         race=competing(one,two,"SELECT id FROM dbo.venta WITH (UPDLOCK,HOLDLOCK) WHERE id="+x);
-        if(race.get(0).statusCode()==201)assertEquals(409,race.get(1).statusCode());
-        else {assertEquals(409,race.get(0).statusCode());assertEquals(200,race.get(1).statusCode());}
+        assertEquals(201,race.get(0).statusCode());assertTrue(List.of(200,409).contains(race.get(1).statusCode()));
         assertTrue(getJsonGuia("/api/guias/"+x).get("saldoPendiente").asInt()>=0);assertTrue(getJsonGuia("/api/guias/"+y).get("saldoPendiente").asInt()>=0);
     }    @Test @Order(31) void fifoContraCorreccionFecha() throws Exception {
         int cliente=crearClienteBusqueda("FIFO fecha carrera",null,"fifo-fecha-cliente");
@@ -1722,8 +1930,9 @@ class LionsunSystemV1ApplicationIT {
         var one=customerRequest("POST","/api/cobranzas",cobro(cliente,a,"70"),"seller.test","gate-direct",true);
         var two=customerRequest("POST","/api/cobranzas",fifo(cliente,"150"),"admin.test","gate-mixed-fifo",true);
         var race=competing(one,two,"SELECT id FROM dbo.cliente WITH (XLOCK,HOLDLOCK) WHERE id="+cliente);
-        assertEquals(List.of(201,409),race.stream().map(HttpResponse::statusCode).sorted().toList());
-        assertTrue(getJsonGuia("/api/guias/"+a).get("saldoPendiente").asInt()>=0);assertTrue(getJsonGuia("/api/guias/"+b).get("saldoPendiente").asInt()>=0);
+        assertEquals(List.of(201,201),race.stream().map(HttpResponse::statusCode).sorted().toList());
+        assertEquals(0,getJsonGuia("/api/guias/"+a).get("saldoPendiente").asInt());assertEquals(0,getJsonGuia("/api/guias/"+b).get("saldoPendiente").asInt());
+        assertEquals(20,json.readTree(get("/api/clientes/"+cliente+"/credito","seller.test",password).body()).get("creditoDisponibleTotal").asInt());
     }    private String manual(int cliente,String monto,String aplicaciones) {
         return "{\"clienteId\":"+cliente+",\"monto\":"+monto+",\"metodoPago\":\"PLIN\",\"fechaPago\":\"2026-01-02\",\"modoDistribucion\":\"MANUAL\",\"aplicaciones\":"+aplicaciones+"}";
     }
@@ -1786,7 +1995,14 @@ class LionsunSystemV1ApplicationIT {
                 :modo==1?customerRequest("POST","/api/cobranzas",fifo(cliente,"150"),"admin.test","manual-race-fifo",true)
                 :customerRequest("PATCH","/api/guias/"+a+"/importe",importeRequest(0,"20"),"admin.test","manual-race-correction",true);
             var race=competing(one,two,modo==2?"SELECT id FROM dbo.venta WITH (UPDLOCK,HOLDLOCK) WHERE id="+a:"SELECT id FROM dbo.cliente WITH (XLOCK,HOLDLOCK) WHERE id="+cliente);
-            if(modo<2)assertEquals(List.of(201,409),race.stream().map(HttpResponse::statusCode).sorted().toList());
+            if(modo==0)assertEquals(List.of(201,409),race.stream().map(HttpResponse::statusCode).sorted().toList());
+            else if(modo==1) {
+                assertEquals(201,race.get(1).statusCode());
+                assertTrue(List.of(201,409).contains(race.get(0).statusCode()));
+                boolean manualConfirmado=race.get(0).statusCode()==201;
+                assertEquals(manualConfirmado?100:0,json.readTree(get("/api/clientes/"+cliente+"/credito","seller.test",password).body()).get("creditoDisponibleTotal").asInt());
+                assertEquals(manualConfirmado?0:50,getJsonGuia("/api/guias/"+a).get("saldoPendiente").asInt()+getJsonGuia("/api/guias/"+b).get("saldoPendiente").asInt());
+            }
             else if(race.get(0).statusCode()==201)assertEquals(409,race.get(1).statusCode());else {assertEquals(409,race.get(0).statusCode());assertEquals(200,race.get(1).statusCode());}
             assertTrue(getJsonGuia("/api/guias/"+a).get("saldoPendiente").asInt()>=0);assertTrue(getJsonGuia("/api/guias/"+b).get("saldoPendiente").asInt()>=0);
         }

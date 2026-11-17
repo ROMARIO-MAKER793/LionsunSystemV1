@@ -59,11 +59,16 @@ public class PagoServiceImpl implements PagoService {
     var cliente=clientes.bloquearCuentaCobro(r.clienteId()).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     if(r.esManual()) return registrarManual(r,seleccion,monto,hoy,referencia,observaciones,actor,cliente,op);
     if(r.esFifo()) return registrarFifo(r,monto,hoy,referencia,observaciones,actor,cliente,op);
-    var venta=ventas.lockById(r.guiaId()).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
-    if(!venta.getCliente().getId().equals(cliente.getId())) throw new ResponseStatusException(HttpStatus.CONFLICT);
-    if(venta.getFechaEntrega().isAfter(hoy)) throw new ResponseStatusException(HttpStatus.CONFLICT);
-    var antes=guias.obtener(venta.getId());
-    if(monto.compareTo(antes.saldoPendiente())>0) throw new ResponseStatusException(HttpStatus.CONFLICT);
+    var titular=ventas.clientePorId(r.guiaId()).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+    if(!titular.equals(cliente.getId())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+    // Bloquear por ID antes de distribuir: la prioridad GUIA no determina el orden de locks.
+    var bloqueadas=guias.bloquearParaCobro(cliente.getId());
+    var antes=bloqueadas.stream().filter(g->g.id().equals(r.guiaId())).findFirst()
+      .orElseThrow(()->new ResponseStatusException(HttpStatus.CONFLICT));
+    if(antes.fechaEntrega().isAfter(hoy)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+    if(monto.compareTo(antes.saldoPendiente())>0)
+     return registrarAutomatico(r,bloqueadas,monto,hoy,referencia,observaciones,actor,cliente,op);
+    var venta=entityManager.getReference(com.lionsun.guias.entity.Venta.class,r.guiaId());
     // Lock exclusivo antes de insertar hijos: conserva la coherencia de los lectores F3.
     entityManager.lock(venta,LockModeType.PESSIMISTIC_FORCE_INCREMENT);
     var pago=crearPago(r,monto,referencia,observaciones,actor,cliente,op);
@@ -79,9 +84,15 @@ public class PagoServiceImpl implements PagoService {
  private record Distribucion(com.lionsun.guias.dto.GuiaResponse guia,BigDecimal monto) {}
  private String registrarFifo(RegistrarCobranzaRequest r,BigDecimal monto,LocalDate hoy,String referencia,String observaciones,
      com.lionsun.identidad.entity.Usuario actor,com.lionsun.clientes.entity.Cliente cliente,com.lionsun.operaciones.entity.Operacion op) {
-  var pendientes=guias.bloquearParaCobro(cliente.getId()).stream()
+  return registrarAutomatico(r,guias.bloquearParaCobro(cliente.getId()),monto,hoy,referencia,observaciones,actor,cliente,op);
+ }
+ private String registrarAutomatico(RegistrarCobranzaRequest r,java.util.List<com.lionsun.guias.dto.GuiaResponse> bloqueadas,
+     BigDecimal monto,LocalDate hoy,String referencia,String observaciones,
+     com.lionsun.identidad.entity.Usuario actor,com.lionsun.clientes.entity.Cliente cliente,com.lionsun.operaciones.entity.Operacion op) {
+  var pendientes=bloqueadas.stream()
     .filter(g->g.saldoPendiente().signum()>0)
-    .sorted(java.util.Comparator.comparing(com.lionsun.guias.dto.GuiaResponse::fechaEntrega)
+    .sorted(java.util.Comparator.comparing((com.lionsun.guias.dto.GuiaResponse g)->!r.esFifo() && g.id().equals(r.guiaId()) ? 0 : 1)
+      .thenComparing(com.lionsun.guias.dto.GuiaResponse::fechaEntrega)
       .thenComparing(com.lionsun.guias.dto.GuiaResponse::id)).toList();
   var distribucion=new java.util.ArrayList<Distribucion>();
   BigDecimal restante=monto;
@@ -91,12 +102,22 @@ public class PagoServiceImpl implements PagoService {
    BigDecimal aplicado=restante.min(guia.saldoPendiente());
    distribucion.add(new Distribucion(guia,aplicado));restante=restante.subtract(aplicado);
   }
-  if(restante.signum()!=0) throw new ResponseStatusException(HttpStatus.CONFLICT);
-  return registrarDistribucion(r,distribucion,2,monto,hoy,referencia,observaciones,actor,cliente,op);
+  // Estado y saldos vigentes están protegidos por la puerta X. Si no se
+  // cancela deuda, ingresar crédito a un inactivo exige al administrador autenticado.
+  if(!Boolean.TRUE.equals(cliente.getActivo()) && distribucion.isEmpty()
+    && SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
+      .noneMatch(a->a.getAuthority().equals("ROLE_ADMINISTRADOR")))
+   throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+  return registrarDistribucion(r,distribucion,r.esFifo() && restante.signum()==0 ? 2 : 4,
+    monto,hoy,referencia,observaciones,actor,cliente,op);
  }
  private String registrarDistribucion(RegistrarCobranzaRequest r,java.util.List<Distribucion> distribucion,int versionContrato,
      BigDecimal monto,LocalDate hoy,String referencia,String observaciones,
      com.lionsun.identidad.entity.Usuario actor,com.lionsun.clientes.entity.Cliente cliente,com.lionsun.operaciones.entity.Operacion op) {
+  BigDecimal total=distribucion.stream().map(Distribucion::monto).reduce(new BigDecimal("0.00"),BigDecimal::add);
+  BigDecimal creditoGenerado=monto.subtract(total);
+  if(creditoGenerado.signum()<0 || distribucion.stream().anyMatch(d->d.monto().signum()<=0 || d.monto().compareTo(d.guia().saldoPendiente())>0))
+   throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
   // Adquirir TODOS los locks exclusivos antes de insertar hijos. Los lectores
   // pueden terminar sus sumas mientras el escritor espera, como en F3/F4.1.
   distribucion.stream().map(d->d.guia().id()).sorted().forEach(id->
@@ -110,7 +131,11 @@ public class PagoServiceImpl implements PagoService {
    aplicacion.setMontoAplicado(destino.monto());aplicacion.setFechaAplicacion(hoy);aplicaciones.saveAndFlush(aplicacion);
    detalle.add(new ReciboCobranzaDistribuidaResponse.Aplicacion(aplicacion.getId(),destino.guia().id(),destino.monto(),destino.guia().saldoPendiente().subtract(destino.monto())));
   }
-  var recibo=new ReciboCobranzaDistribuidaResponse(versionContrato,op.getId(),pago.getCobranza().getId(),pago.getId(),pago.getCodigoUnico(),
+  Object recibo=versionContrato==4
+    ?new ReciboCobranzaCreditoResponse(4,op.getId(),pago.getCobranza().getId(),pago.getId(),pago.getCodigoUnico(),
+      monto,pago.getMetodo(),pago.getFechaPago(),hoy,r.esFifo()?ModoDistribucion.FIFO:ModoDistribucion.GUIA,
+      java.util.List.copyOf(detalle),total,creditoGenerado,actor.getId(),op.getRegistradoEn())
+    :new ReciboCobranzaDistribuidaResponse(versionContrato,op.getId(),pago.getCobranza().getId(),pago.getId(),pago.getCodigoUnico(),
       monto,pago.getMetodo(),pago.getFechaPago(),hoy,java.util.List.copyOf(detalle));
   var cambio=new HistorialCambio();cambio.setOperacionId(op.getId());cambio.setPagoId(pago.getId());
   cambio.setDespues(json.writeValueAsString(recibo));historial.saveAndFlush(cambio);
