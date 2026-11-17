@@ -27,7 +27,7 @@ public class CreditoConsultaServiceImpl implements CreditoConsultaService {
     @Override
     public CreditoResponse obtener(Integer clienteId, int page, int size) {
         validarPagina(page, size);
-        var resumen = resumen(clienteId);
+        var resumen = disponibilidad(clienteId);
         long offset = (long) page * size;
         int inicio = (int) Math.min(offset, resumen.fuentes().size());
         int fin = (int) Math.min(offset + size, resumen.fuentes().size());
@@ -37,13 +37,13 @@ public class CreditoConsultaServiceImpl implements CreditoConsultaService {
 
     @Override
     public BigDecimal total(Integer clienteId) {
-        return resumen(clienteId).total();
+        return disponibilidad(clienteId).total();
     }
 
     @Override
     public MovimientosCreditoResponse movimientos(Integer clienteId, int page, int size) {
         validarPagina(page, size);
-        resumen(clienteId); // Validar todos los pagos, incluso con página vacía.
+        disponibilidad(clienteId); // Validar todos los pagos, incluso con página vacía.
         var filas = pagos.movimientosCredito(clienteId, (long) page * size, size + 1);
         var contenido = filas.stream().limit(size).map(f -> new MovimientosCreditoResponse.Movimiento(
                 f.getTipo(), f.getReferenciaId(), f.getPagoId(), f.getCodigoPago(), f.getCobranzaId(),
@@ -52,9 +52,8 @@ public class CreditoConsultaServiceImpl implements CreditoConsultaService {
         return new MovimientosCreditoResponse(clienteId, contenido, page, size, filas.size() > size);
     }
 
-    private record Resumen(BigDecimal total, List<CreditoResponse.PagoFuente> fuentes) {}
-
-    private Resumen resumen(Integer clienteId) {
+    @Override
+    public Disponibilidad disponibilidad(Integer clienteId) {
         clientes.bloquearCuentaLectura(clienteId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         BigDecimal total = CERO;
@@ -71,7 +70,7 @@ public class CreditoConsultaServiceImpl implements CreditoConsultaService {
             if (disponible.signum() > 0) fuentes.add(new CreditoResponse.PagoFuente(p.getPagoId(),
                     p.getCodigoPago(), p.getCobranzaId(), p.getOperacionId(), p.getFechaPago(), monto, aplicado, disponible));
         }
-        return new Resumen(total, fuentes);
+        return new Disponibilidad(total, List.copyOf(fuentes));
     }
 
     private static void validarPagina(int page, int size) {

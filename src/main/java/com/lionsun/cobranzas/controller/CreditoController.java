@@ -11,6 +11,15 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/clientes/{clienteId}/credito")
 public class CreditoController {
     private final CreditoConsultaService service;
+    private final com.lionsun.cobranzas.service.AplicacionCreditoService aplicaciones;
+
+    @PostMapping("/aplicaciones")
+    public org.springframework.http.ResponseEntity<String> aplicar(@PathVariable Integer clienteId,
+            @RequestHeader("Idempotency-Key") String clave,
+            @jakarta.validation.Valid @RequestBody com.lionsun.cobranzas.dto.AplicarCreditoRequest request) {
+        return org.springframework.http.ResponseEntity.status(201).contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .body(aplicaciones.aplicar(clienteId,clave,request));
+    }
 
     @GetMapping
     public CreditoResponse obtener(@PathVariable Integer clienteId,
