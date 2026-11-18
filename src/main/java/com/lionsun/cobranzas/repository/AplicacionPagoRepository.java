@@ -5,6 +5,22 @@ import java.util.List;
 import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
 public interface AplicacionPagoRepository extends JpaRepository<AplicacionPago,Integer> {
+ interface ParaCorreccion {
+  Integer getId(); Integer getPagoId(); Integer getClienteId(); Integer getOperacionId(); Integer getSecuencia();
+  BigDecimal getMonto(); BigDecimal getCompensado(); java.time.LocalDate getFecha();
+ }
+ @Query(value="""
+  SELECT a.id,a.pago_id pagoId,co.cliente_id clienteId,a.operacion_id operacionId,a.secuencia,
+   a.monto_aplicado monto,a.fecha_aplicacion fecha,
+   COALESCE((SELECT SUM(c.monto) FROM dbo.compensacion_aplicacion c WHERE c.aplicacion_id=a.id),0) compensado
+  FROM dbo.aplicacion_pago a JOIN dbo.pago p ON p.id=a.pago_id
+  JOIN dbo.cobranza co ON co.id=p.cobranza_id WHERE a.venta_id=:guiaId
+  """,nativeQuery=true)
+ List<ParaCorreccion> financierasPorGuia(@Param("guiaId") Integer guiaId);
+ // Seek exclusivo a operaciones originales ya referenciadas por aplicaciones.
+ // Evita escanear reservas de otras transacciones que esperan la puerta X.
+ @Query(value="SELECT CONVERT(varchar(27),registrado_en,126) FROM dbo.operacion WITH (FORCESEEK) WHERE id=:id",nativeQuery=true)
+ String instanteOriginal(@Param("id") Integer id);
  // El comando no debe leer metadatos de Operacion: otra reserva puede estar esperando al cliente.
  interface Financiera {
   Integer getId(); Integer getGuiaId(); BigDecimal getMonto(); java.time.LocalDate getFecha();

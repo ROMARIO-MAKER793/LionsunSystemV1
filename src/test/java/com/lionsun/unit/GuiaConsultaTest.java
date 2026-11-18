@@ -21,7 +21,7 @@ class GuiaConsultaTest {
  private final VentaRepository ventas=mock(VentaRepository.class);
  private final AjusteRepository ajustes=mock(AjusteRepository.class);
  private final GuiaMapper mapper=mock(GuiaMapper.class);
- private final GuiaServiceImpl service=new GuiaServiceImpl(ventas,ajustes,clientes,null,null,null,mapper,null,mock(com.lionsun.cobranzas.repository.AplicacionPagoRepository.class));
+ private final GuiaServiceImpl service=new GuiaServiceImpl(ventas,ajustes,clientes,null,null,null,mapper,null,mock(com.lionsun.cobranzas.repository.AplicacionPagoRepository.class),null,null);
  private AjusteRepository.Movimiento movimiento(BigDecimal monto) {
   var row=mock(AjusteRepository.Movimiento.class);when(row.getVentaId()).thenReturn(1);
   when(row.getTipo()).thenReturn(TipoAjuste.INICIAL);when(row.getMonto()).thenReturn(monto);return row;

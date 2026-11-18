@@ -32,16 +32,21 @@ public class GuiaServiceImpl implements GuiaService {
  private final GuiaMapper mapper;
  private final Clock clock;
  private final com.lionsun.cobranzas.repository.AplicacionPagoRepository aplicaciones;
+ private final com.lionsun.cobranzas.repository.CompensacionAplicacionRepository compensaciones;
+ private final com.lionsun.cobranzas.service.CreditoConsultaService credito;
  private final JsonMapper json=JsonMapper.builder().build();
  @jakarta.persistence.PersistenceContext
  private jakarta.persistence.EntityManager entityManager;
 
  public GuiaServiceImpl(VentaRepository ventas,AjusteRepository ajustes,ClienteRepository clientes,
     UsuarioRepository usuarios,HistorialCambioRepository historial,EjecutorOperacion ejecutor,GuiaMapper mapper,Clock clock,
-    com.lionsun.cobranzas.repository.AplicacionPagoRepository aplicaciones) {
+    com.lionsun.cobranzas.repository.AplicacionPagoRepository aplicaciones,
+    com.lionsun.cobranzas.repository.CompensacionAplicacionRepository compensaciones,
+    com.lionsun.cobranzas.service.CreditoConsultaService credito) {
   this.ventas=ventas; this.ajustes=ajustes; this.clientes=clientes; this.usuarios=usuarios;
   this.historial=historial; this.ejecutor=ejecutor; this.mapper=mapper; this.clock=clock;
   this.aplicaciones=aplicaciones;
+  this.compensaciones=compensaciones;this.credito=credito;
  }
 
  @Override
@@ -191,15 +196,29 @@ public class GuiaServiceImpl implements GuiaService {
     ComandoCanonico.hash("CORREGIR_IMPORTE_GUIA",id,r.version(),motivo,nuevo.toPlainString()),motivo,operacion->{
 
     Integer clienteId=clienteDeGuia(id);
-    bloquearCuentaLectura(clienteId);
+    clientes.bloquearCuentaCobro(clienteId).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     var venta=ventas.lockById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     verificarCliente(venta,clienteId);
     if(actor.getRol()==RolUsuario.VENDEDOR && !actor.getId().equals(venta.getVendedor().getId()))
      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     if(!java.util.Objects.equals(r.version(),venta.getVersion()))
      throw new ResponseStatusException(HttpStatus.CONFLICT);
-    if(aplicaciones.existsByVentaId(id)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+    boolean antecedente=aplicaciones.existsByVentaId(id);
+    if(antecedente && actor.getRol()==RolUsuario.VENDEDOR) throw new ResponseStatusException(HttpStatus.CONFLICT);
     var antes=respuestaConsulta(venta);
+    var aplicado=antes.importeVigente().subtract(antes.saldoPendiente());
+    var fecha=operacion.getRegistradoEn().atZone(ZoneId.of("America/Lima")).toLocalDate();
+    var disponibleAntes=antecedente?credito.total(clienteId):java.math.BigDecimal.ZERO;
+    var filas=antecedente?aplicaciones.financierasPorGuia(id):java.util.List.<com.lionsun.cobranzas.repository.AplicacionPagoRepository.ParaCorreccion>of();
+    var orden=new java.util.ArrayList<PlanCompensacionGuia.Aplicacion>();
+    var instantes=new java.util.HashMap<Integer,Instant>();
+    for(var a:filas) {
+     if(!clienteId.equals(a.getClienteId()) || a.getFecha()==null || a.getFecha().isAfter(fecha))
+      throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
+     var instante=instantes.computeIfAbsent(a.getOperacionId(),opId->LocalDateTime.parse(aplicaciones.instanteOriginal(opId)).toInstant(ZoneOffset.UTC));
+     orden.add(new PlanCompensacionGuia.Aplicacion(a.getId(),a.getPagoId(),a.getOperacionId(),a.getSecuencia(),instante,a.getMonto(),a.getCompensado()));
+    }
+    var plan=PlanCompensacionGuia.calcular(orden,aplicado,nuevo);
     var diferencia=nuevo.subtract(antes.importeVigente());
     if(diferencia.signum()==0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     // Obtener el lock exclusivo de la fila antes de insertar movimientos hijos:
@@ -209,15 +228,29 @@ public class GuiaServiceImpl implements GuiaService {
     ajuste.setVenta(venta);ajuste.setCliente(venta.getCliente());ajuste.setOperacionId(operacion.getId());
     ajuste.setTipo(diferencia.signum()>0?TipoAjuste.CORRECCION_CARGO:TipoAjuste.CORRECCION_ABONO);
     ajuste.setMonto(diferencia.abs());ajuste.setSecuencia(1);
-    ajuste.setFechaEfectiva(LocalDate.now(clock.withZone(ZoneId.of("America/Lima"))));
+    ajuste.setFechaEfectiva(fecha);
     ajustes.saveAndFlush(ajuste);
+    var detalle=new java.util.ArrayList<ReciboCorreccionImporteResponse.Compensacion>();
+    for(var liberacion:plan) {
+     var c=new com.lionsun.cobranzas.entity.CompensacionAplicacion();
+     c.setAplicacionId(liberacion.aplicacionId());c.setOperacionId(operacion.getId());
+     c.setMonto(liberacion.monto());c.setFechaEfectiva(fecha);compensaciones.saveAndFlush(c);
+     detalle.add(new ReciboCorreccionImporteResponse.Compensacion(c.getId(),liberacion.aplicacionId(),liberacion.pagoId(),liberacion.monto()));
+    }
     ventas.flush();
-    var despues=mapper.toResponse(venta,antes.importeInicial(),nuevo);
+    var despues=respuestaConsulta(venta);
+    var liberado=detalle.stream().map(ReciboCorreccionImporteResponse.Compensacion::monto).reduce(new java.math.BigDecimal("0.00"),java.math.BigDecimal::add);
+    if(despues.importeVigente().compareTo(nuevo)!=0 || despues.saldoPendiente().compareTo(nuevo.subtract(aplicado.subtract(liberado)))!=0
+      || (antecedente && credito.total(clienteId).compareTo(disponibleAntes.add(liberado))!=0))
+     throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
+    var recibo=antecedente?json.writeValueAsString(new ReciboCorreccionImporteResponse(2,operacion.getId(),despues,clienteId,actor.getId(),motivo,
+     antes.importeVigente(),nuevo,diferencia,ajuste.getId(),aplicado,aplicado.subtract(liberado),despues.saldoPendiente(),java.util.List.copyOf(detalle),liberado,fecha,operacion.getRegistradoEn(),venta.getVersion()))
+     :json.writeValueAsString(new ReciboGuiaResponse(1,operacion.getId(),despues));
     var cambio=new HistorialCambio();
     cambio.setOperacionId(operacion.getId());cambio.setVentaId(id);
-    cambio.setAntes(json.writeValueAsString(antes));cambio.setDespues(json.writeValueAsString(despues));
+    cambio.setAntes(json.writeValueAsString(antes));cambio.setDespues(antecedente?recibo:json.writeValueAsString(despues));
     historial.saveAndFlush(cambio);
-    return json.writeValueAsString(new ReciboGuiaResponse(1,operacion.getId(),despues));
+    return recibo;
   });
  }
 

@@ -16,7 +16,7 @@ class GuiaListadoTest {
  final AjusteRepository ajustes=mock(AjusteRepository.class);
  final ClienteRepository clientes=mock(ClienteRepository.class);
  final GuiaMapper mapper=mock(GuiaMapper.class);
- final GuiaServiceImpl service=new GuiaServiceImpl(ventas,ajustes,clientes,null,null,null,mapper,null,mock(com.lionsun.cobranzas.repository.AplicacionPagoRepository.class));
+ final GuiaServiceImpl service=new GuiaServiceImpl(ventas,ajustes,clientes,null,null,null,mapper,null,mock(com.lionsun.cobranzas.repository.AplicacionPagoRepository.class),null,null);
  @Test void paginacionInvalida() {
   for(int[] p:new int[][]{{-1,20},{0,0},{0,-1},{0,101}})
    assertEquals(400,assertThrows(ResponseStatusException.class,()->service.listarPorCliente(1,p[0],p[1])).getStatusCode().value());

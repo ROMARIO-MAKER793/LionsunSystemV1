@@ -23,7 +23,7 @@ class CorreccionImporteGuiaTest {
  final VentaRepository ventas=mock(VentaRepository.class);
  final AjusteRepository ajustes=mock(AjusteRepository.class);
  final GuiaMapper mapper=mock(GuiaMapper.class);
- final GuiaServiceImpl service=new GuiaServiceImpl(ventas,ajustes,clientes,null,null,null,mapper,null,mock(com.lionsun.cobranzas.repository.AplicacionPagoRepository.class));
+ final GuiaServiceImpl service=new GuiaServiceImpl(ventas,ajustes,clientes,null,null,null,mapper,null,mock(com.lionsun.cobranzas.repository.AplicacionPagoRepository.class),null,null);
  private AjusteRepository.Movimiento movimiento(TipoAjuste tipo,String monto) {
   var row=mock(AjusteRepository.Movimiento.class);
   when(row.getVentaId()).thenReturn(1);when(row.getTipo()).thenReturn(tipo);
