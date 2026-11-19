@@ -53,6 +53,7 @@ class GuiaListadoTest {
   when(ajustes.movimientosPorVentas(List.of(8,7))).thenReturn(rows);
   assertTrue(service.listarPorCliente(1,0,20).hasNext());
   verify(ajustes).movimientosPorVentas(List.of(8,7));
+  verify(ajustes).cierresPorGuias(List.of(8,7));
   verifyNoMoreInteractions(ajustes);
  }
 }

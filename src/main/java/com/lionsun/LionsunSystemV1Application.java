@@ -25,6 +25,8 @@ import org.springframework.context.annotation.Import;
         com.lionsun.cobranzas.service.impl.AplicacionCreditoServiceImpl.class,
         com.lionsun.clientes.service.impl.DeudoresConsultaServiceImpl.class,
         com.lionsun.guias.controller.GuiaController.class,
+        com.lionsun.guias.controller.AnulacionGuiaController.class,
+        com.lionsun.guias.service.impl.AnulacionGuiaServiceImpl.class,
         com.lionsun.guias.controller.ManejadorErroresGuia.class,
         com.lionsun.guias.service.impl.GuiaServiceImpl.class,
         com.lionsun.guias.mapper.GuiaMapper.class,

@@ -46,6 +46,7 @@ public class ConfiguracionSeguridad {
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/guias", "/api/guias/*").hasAnyRole("VENDEDOR", "ADMINISTRADOR")
                         .requestMatchers("/api/clientes", "/api/clientes/**").hasAnyRole("VENDEDOR", "ADMINISTRADOR")
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/admin/pagos/*/reversion").hasRole("ADMINISTRADOR")
+                        .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/admin/guias/*/anulacion").hasRole("ADMINISTRADOR")
                         .requestMatchers("/api/admin/usuarios", "/api/admin/usuarios/**").hasRole("ADMINISTRADOR")
                         .anyRequest().denyAll())
                 .httpBasic(Customizer.withDefaults())

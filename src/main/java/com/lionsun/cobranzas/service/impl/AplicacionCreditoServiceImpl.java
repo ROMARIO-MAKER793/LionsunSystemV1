@@ -52,7 +52,7 @@ public class AplicacionCreditoServiceImpl implements AplicacionCreditoService {
    var antesCredito=credito.disponibilidad(clienteId);
    var guia=guias.bloquearSeleccionParaCobro(clienteId,List.of(r.guiaId())).getFirst();
    var fecha=op.getRegistradoEn().atZone(ZoneId.of("America/Lima")).toLocalDate();
-   if(guia.fechaEntrega().isAfter(fecha) || guia.saldoPendiente().compareTo(monto)<0
+   if(guia.operacionAnulacionId()!=null || guia.fechaEntrega().isAfter(fecha) || guia.saldoPendiente().compareTo(monto)<0
      || antesCredito.total().compareTo(monto)<0) throw error(HttpStatus.CONFLICT);
    // Las fuentes completas vienen ordenadas por fechaPago e ID; no página HTTP.
    BigDecimal restante=monto;

@@ -37,7 +37,7 @@ public class EstadoCuentaServiceImpl implements EstadoCuentaService {
         for (var fila : ajustes.resumenCuenta(clienteId)) {
             if (!Long.valueOf(1).equals(fila.getIniciales())) throw inconsistencia();
             var monto = centavos(fila.getVigente());
-            if (monto.signum() <= 0 || vigentes.putIfAbsent(fila.getVentaId(),monto) != null)
+            if (monto.signum() < 0 || vigentes.putIfAbsent(fila.getVentaId(),monto) != null)
                 throw inconsistencia();
         }
         var aplicados = new HashMap<Integer,BigDecimal>();
@@ -47,6 +47,11 @@ public class EstadoCuentaServiceImpl implements EstadoCuentaService {
                 throw inconsistencia();
         }
         BigDecimal vigenteTotal=CERO, aplicadoTotal=CERO, pendienteTotal=CERO;
+        var cierres=new HashMap<Integer,AjusteRepository.Cierre>();
+        for(int inicio=0;inicio<guias.size();inicio+=500) {
+            var ids=guias.subList(inicio,Math.min(inicio+500,guias.size())).stream().map(g->g.getId()).toList();
+            for(var c:ajustes.cierresPorGuias(ids))if(cierres.putIfAbsent(c.getGuiaId(),c)!=null)throw inconsistencia();
+        }
         long pendientes=0;
         for (var guia : guias) {
             var vigente = vigentes.remove(guia.getId());
@@ -54,6 +59,7 @@ public class EstadoCuentaServiceImpl implements EstadoCuentaService {
             var aplicado = aplicados.remove(guia.getId());
             if (aplicado == null) aplicado=CERO;
             var saldo=vigente.subtract(aplicado);
+            com.lionsun.guias.service.impl.ValidacionCierreGuia.validar(guia.getOperacionAnulacionId(),vigente,aplicado,cierres.get(guia.getId()));
             if (saldo.signum()<0) throw inconsistencia();
             if (saldo.signum()>0) pendientes++;
             vigenteTotal=vigenteTotal.add(vigente);

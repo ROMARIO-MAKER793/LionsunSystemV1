@@ -17,4 +17,5 @@ public class Venta {
  @Enumerated(EnumType.STRING) @Column(nullable=false,length=12,updatable=false) private OrigenVenta origen;
  @Column(name="operacion_alta_id",nullable=false,updatable=false) private Integer operacionAltaId;
  @Version @Column(nullable=false) private Long version;
+ @Column(name="operacion_anulacion_id") private Integer operacionAnulacionId;
 }

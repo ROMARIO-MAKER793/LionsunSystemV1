@@ -87,7 +87,7 @@ public class GuiaServiceImpl implements GuiaService {
   var pendientes=pendientesPorGuias(ids,importes);
   var contenido=pagina.getContent().stream().map(venta->{
    var monto=importes.get(venta.getId());
-   return mapper.toResponse(venta,monto.inicial(),monto.vigente(),pendientes.get(venta.getId()));
+   return mapear(venta,monto,pendientes.get(venta.getId()));
   }).toList();
   return new PaginaGuiasResponse(contenido,page,size,pagina.hasNext());
  }
@@ -120,7 +120,7 @@ public class GuiaServiceImpl implements GuiaService {
    var pendientes=pendientesPorGuias(ids,importes);
    for(var venta:lote) {
     var importe=importes.get(venta.getId());
-    resultado.add(mapper.toResponse(venta,importe.inicial(),importe.vigente(),pendientes.get(venta.getId())));
+    resultado.add(mapear(venta,importe,pendientes.get(venta.getId())));
    }
   }
   return resultado;
@@ -135,7 +135,7 @@ public class GuiaServiceImpl implements GuiaService {
   if(!venta.getCliente().getId().equals(clienteId)) throw new ResponseStatusException(HttpStatus.CONFLICT);
  }
  private static final java.math.BigDecimal MAXIMO = new java.math.BigDecimal("99999999999999999.99");
- private record Importes(java.math.BigDecimal inicial,java.math.BigDecimal vigente) {}
+ private record Importes(java.math.BigDecimal inicial,java.math.BigDecimal vigente,AjusteRepository.Cierre cierre) {}
 
  // Las guias permanecen bloqueadas durante la consulta de movimientos y el mapeo.
  private java.util.Map<Integer,Importes> importesPorGuias(java.util.List<Integer> ids) {
@@ -151,16 +151,19 @@ public class GuiaServiceImpl implements GuiaService {
     throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
    var firmado=switch(tipo) {
     case INICIAL,CORRECCION_CARGO -> monto;
-    case CORRECCION_ABONO -> monto.negate();
+    case CORRECCION_ABONO,ANULACION -> monto.negate();
    };
    vigentes.merge(movimiento.getVentaId(),firmado,java.math.BigDecimal::add);
   }
   var resultado=new java.util.HashMap<Integer,Importes>();
+  var cierres=new java.util.HashMap<Integer,AjusteRepository.Cierre>();
+  for(var c:ajustes.cierresPorGuias(ids))if(cierres.putIfAbsent(c.getGuiaId(),c)!=null)
+   throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
   for(Integer id:ids) {
    var vigente=vigentes.get(id);
-   if(!iniciales.containsKey(id) || vigente==null || vigente.signum()<=0 || vigente.compareTo(MAXIMO)>0)
+   if(!iniciales.containsKey(id) || vigente==null || vigente.signum()<0 || vigente.compareTo(MAXIMO)>0)
     throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
-   resultado.put(id,new Importes(iniciales.get(id),vigente));
+   resultado.put(id,new Importes(iniciales.get(id),vigente,cierres.get(id)));
   }
   return resultado;
  }
@@ -179,7 +182,12 @@ public class GuiaServiceImpl implements GuiaService {
  }
  private GuiaResponse respuestaConsulta(Venta venta) {
   var importes=importesPorGuias(java.util.List.of(venta.getId())).get(venta.getId());
-  return mapper.toResponse(venta,importes.inicial(),importes.vigente(),pendientesPorGuias(java.util.List.of(venta.getId()),java.util.Map.of(venta.getId(),importes)).get(venta.getId()));
+  return mapear(venta,importes,pendientesPorGuias(java.util.List.of(venta.getId()),java.util.Map.of(venta.getId(),importes)).get(venta.getId()));
+ }
+ private GuiaResponse mapear(Venta venta,Importes importe,java.math.BigDecimal saldo) {
+  ValidacionCierreGuia.validar(venta.getOperacionAnulacionId(),importe.vigente(),importe.vigente().subtract(saldo),importe.cierre());
+  var r=mapper.toResponse(venta,importe.inicial(),importe.vigente(),saldo);
+  return venta.getOperacionAnulacionId()==null?r:r.anulada(venta.getOperacionAnulacionId(),importe.cierre().getFecha());
  }
 
  @Override public String corregirImporte(Integer id,String key,CorregirImporteGuiaRequest r) {
@@ -199,6 +207,7 @@ public class GuiaServiceImpl implements GuiaService {
     clientes.bloquearCuentaCobro(clienteId).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     var venta=ventas.lockById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     verificarCliente(venta,clienteId);
+    if(venta.getOperacionAnulacionId()!=null)throw new ResponseStatusException(HttpStatus.CONFLICT);
     if(actor.getRol()==RolUsuario.VENDEDOR && !actor.getId().equals(venta.getVendedor().getId()))
      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     if(!java.util.Objects.equals(r.version(),venta.getVersion()))
@@ -275,6 +284,7 @@ public class GuiaServiceImpl implements GuiaService {
     bloquearCuentaLectura(clienteId);
     var venta=ventas.lockById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     verificarCliente(venta,clienteId);
+    if(venta.getOperacionAnulacionId()!=null)throw new ResponseStatusException(HttpStatus.CONFLICT);
     if(actor.getRol()==RolUsuario.VENDEDOR && !actor.getId().equals(venta.getVendedor().getId()))
      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     if(!java.util.Objects.equals(r.getVersion(),venta.getVersion()))

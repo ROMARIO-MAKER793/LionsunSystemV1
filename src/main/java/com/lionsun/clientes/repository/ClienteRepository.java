@@ -17,7 +17,9 @@ public interface ClienteRepository extends JpaRepository<Cliente, Integer> {
     @Query(value="""
         WITH ajustes AS (
           SELECT venta_id, SUM(CASE WHEN tipo='INICIAL' THEN 1 ELSE 0 END) iniciales,
-            CAST(SUM(CASE WHEN tipo='CORRECCION_ABONO' THEN -monto ELSE monto END) AS decimal(37,2)) vigente
+            CAST(SUM(CASE WHEN tipo IN ('CORRECCION_ABONO','ANULACION') THEN -monto ELSE monto END) AS decimal(37,2)) vigente,
+            SUM(CASE WHEN tipo='ANULACION' THEN 1 ELSE 0 END) anulaciones,
+            MAX(CASE WHEN tipo='ANULACION' THEN operacion_id ELSE NULL END) operacionAnulacion
           FROM dbo.ajuste GROUP BY venta_id
         ), compensaciones AS (
           SELECT aplicacion_id,CAST(SUM(monto) AS decimal(37,2)) monto
@@ -30,10 +32,14 @@ public interface ClienteRepository extends JpaRepository<Cliente, Integer> {
           GROUP BY a.venta_id
         ), saldos AS (
           SELECT v.cliente_id,j.vigente-COALESCE(a.neto,0) pendiente,
-            CASE WHEN j.iniciales IS NULL OR j.iniciales<>1 OR j.vigente<=0
+            CASE WHEN j.iniciales IS NULL OR j.iniciales<>1
+              OR (v.operacion_anulacion_id IS NULL AND (j.vigente<=0 OR j.anulaciones<>0))
+              OR (v.operacion_anulacion_id IS NOT NULL AND (j.vigente<>0 OR COALESCE(a.neto,0)<>0
+                OR j.anulaciones<>1 OR j.operacionAnulacion<>v.operacion_anulacion_id OR o.tipo IS NULL OR o.tipo<>'ANULAR_GUIA'))
               OR a.invalido=1 OR a.neto<0 OR j.vigente-COALESCE(a.neto,0)<0 THEN 1 ELSE 0 END invalido
           FROM dbo.venta v LEFT JOIN ajustes j ON j.venta_id=v.id
           LEFT JOIN aplicaciones a ON a.venta_id=v.id
+          LEFT JOIN dbo.operacion o ON o.id=v.operacion_anulacion_id
         ), integridad AS (
           SELECT COALESCE(MAX(invalido),0) invalido FROM saldos
         ), deudas AS (

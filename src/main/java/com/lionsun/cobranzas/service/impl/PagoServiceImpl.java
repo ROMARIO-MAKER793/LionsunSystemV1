@@ -65,7 +65,7 @@ public class PagoServiceImpl implements PagoService {
     var bloqueadas=guias.bloquearParaCobro(cliente.getId());
     var antes=bloqueadas.stream().filter(g->g.id().equals(r.guiaId())).findFirst()
       .orElseThrow(()->new ResponseStatusException(HttpStatus.CONFLICT));
-    if(antes.fechaEntrega().isAfter(hoy)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+    if(antes.operacionAnulacionId()!=null || antes.fechaEntrega().isAfter(hoy)) throw new ResponseStatusException(HttpStatus.CONFLICT);
     if(monto.compareTo(antes.saldoPendiente())>0)
      return registrarAutomatico(r,bloqueadas,monto,hoy,referencia,observaciones,actor,cliente,op);
     var venta=entityManager.getReference(com.lionsun.guias.entity.Venta.class,r.guiaId());
@@ -90,7 +90,7 @@ public class PagoServiceImpl implements PagoService {
      BigDecimal monto,LocalDate hoy,String referencia,String observaciones,
      com.lionsun.identidad.entity.Usuario actor,com.lionsun.clientes.entity.Cliente cliente,com.lionsun.operaciones.entity.Operacion op) {
   var pendientes=bloqueadas.stream()
-    .filter(g->g.saldoPendiente().signum()>0)
+    .filter(g->g.operacionAnulacionId()==null && g.saldoPendiente().signum()>0)
     .sorted(java.util.Comparator.comparing((com.lionsun.guias.dto.GuiaResponse g)->!r.esFifo() && g.id().equals(r.guiaId()) ? 0 : 1)
       .thenComparing(com.lionsun.guias.dto.GuiaResponse::fechaEntrega)
       .thenComparing(com.lionsun.guias.dto.GuiaResponse::id)).toList();
@@ -179,7 +179,7 @@ public class PagoServiceImpl implements PagoService {
   for(var elegida:seleccion) {
    var guia=porId.get(elegida.guiaId());
    if(guia==null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-   if(guia.fechaEntrega().isAfter(hoy) || elegida.monto().compareTo(guia.saldoPendiente())>0)
+   if(guia.operacionAnulacionId()!=null || guia.fechaEntrega().isAfter(hoy) || elegida.monto().compareTo(guia.saldoPendiente())>0)
     throw new ResponseStatusException(HttpStatus.CONFLICT);
    distribucion.add(new Distribucion(guia,elegida.monto()));
   }

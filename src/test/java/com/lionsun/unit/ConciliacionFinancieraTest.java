@@ -8,6 +8,13 @@ import static com.lionsun.testsupport.ConciliacionFinanciera.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ConciliacionFinancieraTest {
+ @Test void anulacionNecesitaReferenciaYCeroNeto() {
+  var j=List.of(new Ajuste(1,1,"INICIAL",dinero("100")),new Ajuste(2,1,"ANULACION",dinero("100")));
+  assertThrows(AssertionError.class,()->calcular(j,List.of(),List.of(),List.of()));
+  comprobar(calcular(j,List.of(),List.of(),List.of(),java.util.Set.of(1)),"0","0");
+  assertThrows(AssertionError.class,()->calcular(guia(),List.of(),List.of(),List.of(),java.util.Set.of(1)));
+  assertThrows(AssertionError.class,()->calcular(j,List.of(new Pago(1,dinero("10"),false)),List.of(new Aplicacion(1,1,1,1,1,dinero("10"))),List.of(),java.util.Set.of(1)));
+ }
  private List<Ajuste> guia() {return List.of(new Ajuste(1,1,"INICIAL",dinero("100")));}
  @Test void detectaUnCentavo() {
   var r=calcular(guia(),List.of(),List.of(),List.of());comprobar(r,"100","0");

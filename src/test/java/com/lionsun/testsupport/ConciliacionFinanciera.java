@@ -26,6 +26,11 @@ public final class ConciliacionFinanciera {
 
     public static Resultado calcular(List<Ajuste> ajustes,List<Pago> pagos,
             List<Aplicacion> aplicaciones,List<Compensacion> compensaciones) {
+        return calcular(ajustes,pagos,aplicaciones,compensaciones,Set.of());
+    }
+    public static Resultado calcular(List<Ajuste> ajustes,List<Pago> pagos,
+            List<Aplicacion> aplicaciones,List<Compensacion> compensaciones,Set<Integer> anuladas) {
+        var cierres=new HashSet<Integer>();
         var inicial=new HashMap<Integer,BigDecimal>();var vigentes=new HashMap<Integer,BigDecimal>();
         var ids=new HashSet<Integer>();
         for(var a:ajustes) {
@@ -34,6 +39,7 @@ public final class ConciliacionFinanciera {
                 case "INICIAL" -> {exigir(inicial.putIfAbsent(a.guia(),monto)==null,"Dos iniciales");vigentes.merge(a.guia(),monto,BigDecimal::add);}
                 case "CORRECCION_CARGO" -> vigentes.merge(a.guia(),monto,BigDecimal::add);
                 case "CORRECCION_ABONO" -> vigentes.merge(a.guia(),monto.negate(),BigDecimal::add);
+                case "ANULACION" -> {exigir(cierres.add(a.guia()),"Anulación repetida");vigentes.merge(a.guia(),monto.negate(),BigDecimal::add);}
                 default -> throw new AssertionError("Tipo de ajuste no contemplado");
             }
         }
@@ -65,12 +71,15 @@ public final class ConciliacionFinanciera {
         }
         var guias=new HashMap<Integer,Guia>();BigDecimal deuda=CERO,obligaciones=CERO,aplicadoGuias=CERO;
         for(var e:vigentes.entrySet()) {
-            exigir(inicial.containsKey(e.getKey()),"Falta inicial");exigir(e.getValue().signum()>0,"Obligación inválida");
+            exigir(inicial.containsKey(e.getKey()),"Falta inicial");
+            exigir(anuladas.contains(e.getKey())?e.getValue().signum()==0 && cierres.contains(e.getKey()):e.getValue().signum()>0 && !cierres.contains(e.getKey()),"Obligación/cierre inválidos");
             var neto=porGuia.getOrDefault(e.getKey(),CERO);var saldo=e.getValue().subtract(neto);
+            exigir(!anuladas.contains(e.getKey()) || neto.signum()==0,"Anulada aplicada");
             exigir(saldo.signum()>=0,"Guía sobreaplicada");
             guias.put(e.getKey(),new Guia(inicial.get(e.getKey()),e.getValue(),neto,saldo));
             deuda=deuda.add(saldo);obligaciones=obligaciones.add(e.getValue());aplicadoGuias=aplicadoGuias.add(neto);
         }
+        exigir(cierres.equals(anuladas),"Referencia de anulación sin cierre");
         exigir(aplicadoGuias.compareTo(aplicado)==0,"Aplicaciones por guía/pago no concilian");
         exigir(bruto.subtract(revertido).compareTo(aplicado.add(credito))==0,"Dinero no conservado");
         exigir(obligaciones.subtract(aplicado).compareTo(deuda)==0,"Obligaciones no conciliadas");
