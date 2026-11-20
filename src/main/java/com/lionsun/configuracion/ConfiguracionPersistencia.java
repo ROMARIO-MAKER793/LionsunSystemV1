@@ -23,7 +23,7 @@ import org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes;
         excludeFilters = @ComponentScan.Filter(type = FilterType.REGEX, pattern = {
                 "com\\.lionsun\\.identidad\\.repository\\.(?!UsuarioRepository$).*",
                 "com\\.lionsun\\.clientes\\.repository\\.(?!ClienteRepository$).*",
-                "com\\.lionsun\\.operaciones\\.repository\\.(?!OperacionRepository$).*",
+                "com\\.lionsun\\.operaciones\\.repository\\.(?!(OperacionRepository|ResumenAdministrativoRepository)$).*",
                 "com\\.lionsun\\.auditoria\\.repository\\.(?!HistorialCambioRepository$).*"
         }))
 public class ConfiguracionPersistencia {

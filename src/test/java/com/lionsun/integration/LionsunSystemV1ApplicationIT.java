@@ -45,6 +45,9 @@ class LionsunSystemV1ApplicationIT {
     private final HttpClient client = HttpClient.newBuilder()
             .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build();
     private final JsonMapper json = JsonMapper.builder().build();
+    private final boolean diagnosticoGetF6 = Boolean.getBoolean("lionsun.f6.get.diagnostico");
+    private boolean cierreFuncionalF6 = Boolean.getBoolean("lionsun.f6.cierre.funcional");
+    private final MedicionGetF6 medicionGetF6 = new MedicionGetF6(cierreFuncionalF6);
     // Guarda permanente de validez, independiente de SQL y observabilidad.
     private final com.lionsun.testsupport.GuardaEsperas guardaEsperas = new com.lionsun.testsupport.GuardaEsperas();
     private com.lionsun.testsupport.GuardaEsperas.Etapa etapaPrueba(String nombre) {
@@ -53,7 +56,10 @@ class LionsunSystemV1ApplicationIT {
     private UsuarioRepository users() { return context.getBean(UsuarioRepository.class); }
 
     @BeforeAll void start() throws Exception {
-        Files.writeString(Path.of("target/f2-concurrency-report.txt"),"");
+        if (diagnosticoGetF6 || cierreFuncionalF6) {
+            medicionGetF6.arranqueInicio=System.nanoTime();
+            getF6Evento("ARRANQUE_INICIO");
+        } else Files.writeString(Path.of("target/f2-concurrency-report.txt"),"");
         sql = IsolatedSqlServer.newContainer();
         sql.start();
         try (var connection = DriverManager.getConnection(sql.getJdbcUrl(), sql.getUsername(), sql.getPassword());
@@ -61,11 +67,16 @@ class LionsunSystemV1ApplicationIT {
             statement.execute("CREATE DATABASE [" + database + "]");
         }
         capability = ContainerOnlyDriver.authorize(sql, database);
+        if(cierreFuncionalF6) getF6Evento("AISLAMIENTO base="+database+" contenedor="+sql.getContainerId()
+                +" guarda="+System.identityHashCode(guardaEsperas)+" fixture="+System.identityHashCode(this));
         try (var connection = connection(); var statement = connection.createStatement();
                 var result = statement.executeQuery("SELECT COUNT(*) FROM sys.tables")) {
             assertTrue(result.next()); assertEquals(0, result.getInt(1), "Database must start empty");
         }
+        long inicioSpring=System.nanoTime();
         boot();
+        if (diagnosticoGetF6 || cierreFuncionalF6) getF6Evento("SPRING_FIN duracionNs="+(System.nanoTime()-inicioSpring));
+        if (diagnosticoGetF6 || cierreFuncionalF6) getF6Evento("ARRANQUE_FIN duracionNs="+(System.nanoTime()-medicionGetF6.arranqueInicio));
     }
     private void boot() {
         context = new SpringApplicationBuilder(LionsunSystemV1Application.class)
@@ -73,6 +84,14 @@ class LionsunSystemV1ApplicationIT {
                     if (!sql.isRunning()) throw new IllegalStateException("Test container is not running");
                     if (!(application instanceof GenericApplicationContext generic))
                         throw new IllegalStateException("Cannot install the isolated test datasource");
+                    if (diagnosticoGetF6) generic.registerBean("relojDiagnosticoGetF6",
+                            org.springframework.beans.factory.config.BeanPostProcessor.class,
+                            () -> new org.springframework.beans.factory.config.BeanPostProcessor() {
+                                @Override public Object postProcessAfterInitialization(Object bean,String nombre) {
+                                    return nombre.equals("applicationClock") && bean instanceof java.time.Clock reloj
+                                            ? new RelojGetF6(reloj,medicionGetF6) : bean;
+                                }
+                            });
                     // No binding of external Hikari/JNDI settings can select another destination.
                     generic.registerBean("dataSource", HikariDataSource.class, () -> {
                         HikariDataSource dataSource = new HikariDataSource();
@@ -112,13 +131,16 @@ class LionsunSystemV1ApplicationIT {
         }
     }
     private HttpResponse<String> get(String path, String username, String secret) throws Exception {
+        if(cierreF6Activo)guardaEsperas.exigirSinEsperas();
         var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).GET();
         if (username != null) builder.header("Authorization", basic(username, secret));
+        HttpResponse<String> respuesta=null;
+        long inicioHttp=System.nanoTime();
         try(var etapa=etapaPrueba("HTTP:GET:"+path)) {
-            var r=client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-
-            return r;
-        }
+            respuesta=client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        } finally { if(cierreFuncionalF6 && cierreF6Activo) cierreF6RegistrarHttp("GET",path,respuesta,inicioHttp); }
+        if(cierreF6Activo)guardaEsperas.exigirSinEsperas();
+        return respuesta;
     }
     private String basic(String username, String secret) {
         return "Basic " + Base64.getEncoder().encodeToString((username + ":" + secret).getBytes(StandardCharsets.UTF_8));
@@ -133,7 +155,7 @@ class LionsunSystemV1ApplicationIT {
         return client.send(builder.POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
     @Test @Order(1) void flywayMigratesV1AndV2AndHibernateValidatesOnlyActiveSlice() throws Exception {
-        assertEquals(Set.of("usuarioRepository", "clienteRepository", "operacionRepository", "historialCambioRepository", "ventaRepository", "ajusteRepository", "cobranzaRepository", "pagoRepository", "aplicacionPagoRepository", "reversionPagoRepository", "compensacionAplicacionRepository"),
+        assertEquals(Set.of("usuarioRepository", "clienteRepository", "operacionRepository", "resumenAdministrativoRepository", "historialCambioRepository", "ventaRepository", "ajusteRepository", "cobranzaRepository", "pagoRepository", "aplicacionPagoRepository", "reversionPagoRepository", "compensacionAplicacionRepository"),
                 context.getBeansOfType(org.springframework.data.repository.Repository.class).keySet());
         assertEquals(1, context.getBeansOfType(com.lionsun.clientes.service.ClienteService.class).size());
         assertEquals(1, context.getBeansOfType(com.lionsun.identidad.service.UsuarioService.class).size());
@@ -791,18 +813,30 @@ class LionsunSystemV1ApplicationIT {
             .method(method,HttpRequest.BodyPublishers.ofString(body));
         if(key!=null) builder.header("Idempotency-Key",key);
         if(csrf) {
-            var token=json.readTree(get("/api/auth/csrf",username,password).body());
+            var token=cierreF6Activo?cierreF6Token(username):json.readTree(get("/api/auth/csrf",username,password).body());
             builder.header(token.get("headerName").asText(),token.get("token").asText());
         }
         return builder.build();
     }
     private HttpResponse<String> customer(String method,String path,String body,String username,String key,boolean csrf) throws Exception {
         var request=customerRequest(method,path,body,username,key,csrf);
+        if(cierreF6Activo)guardaEsperas.exigirSinEsperas(); // Nunca escribir después de un CSRF lento.
+        HttpResponse<String> respuesta=null;
+        long inicioHttp=System.nanoTime();
         try(var etapa=etapaPrueba("HTTP:"+method+":"+path)) {
-            return client.send(request,HttpResponse.BodyHandlers.ofString());
-        }
+            respuesta=client.send(request,HttpResponse.BodyHandlers.ofString());
+        } finally { if(cierreFuncionalF6 && cierreF6Activo) cierreF6RegistrarHttp(method,path,respuesta,inicioHttp); }
+        if(cierreF6Activo)guardaEsperas.exigirSinEsperas();
+        return respuesta;
     }
     private int scalar(String query) throws Exception {
+        if(cierreF6Activo) {
+            guardaEsperas.exigirSinEsperas();int valor;
+            try(var etapa=etapaPrueba("JDBC:scalar-cierre-F6");var c=connection();var s=c.createStatement();var r=s.executeQuery(query)) {
+                assertTrue(r.next());valor=r.getInt(1);
+            }
+            guardaEsperas.exigirSinEsperas();return valor;
+        }
         try(var c=connection();var s=c.createStatement();var r=s.executeQuery(query)) {
             assertTrue(r.next());return r.getInt(1);
         }
@@ -1076,13 +1110,16 @@ class LionsunSystemV1ApplicationIT {
     }
 
     @AfterAll void stop() {
+        long cierreInicio=System.nanoTime();
         try {
             try { guardaEsperas.close(); }
             finally { if (context != null) context.close(); }
         }
         finally {
             if (capability != null) ContainerOnlyDriver.revoke(capability);
-            if (sql != null) sql.close();
+            try { if (sql != null) sql.close(); }
+            finally { if(diagnosticoGetF6 || cierreFuncionalF6) getF6Evento("RECURSOS_CERRADOS duracionNs="+(System.nanoTime()-cierreInicio)
+                    +" contextoActivo="+(context!=null && context.isActive())+" guardaCerrada="+guardaEsperas.recursosCerrados()); }
         }
     }
     private int guiaCobro(int cliente,String numero) throws Exception {
@@ -1459,6 +1496,644 @@ class LionsunSystemV1ApplicationIT {
             assertEquals(500,get("/api/guias/"+a,"seller.test",password).statusCode());
             assertEquals(500,get("/api/clientes/"+c+"/estado-cuenta","seller.test",password).statusCode());
         } finally {ejecutarSql("DELETE dbo.compensacion_aplicacion WHERE aplicacion_id="+app+" AND operacion_id="+op);}
+    }
+    private static final String F6_RUTA="/api/admin/reportes/resumen";
+    private String f6Ruta(String desde,String hasta) { return F6_RUTA+"?desde="+desde+"&hasta="+hasta; }
+    private tools.jackson.databind.JsonNode f6Resumen(String desde,String hasta) throws Exception {
+        var r=get(f6Ruta(desde,hasta),"admin.test",password);assertEquals(200,r.statusCode(),r.body());
+        assertFalse(r.body().contains("recibo"));assertFalse(r.body().contains("password"));
+        assertFalse(r.body().contains("idempotencia"));
+        if(cierreFuncionalF6) cierreF6Registrar(cierreF6Evidencia,"RESUMEN periodo="+desde+".."+hasta+" datos="+r.body());
+        return json.readTree(r.body());
+    }
+    private void f6Monto(String n,tools.jackson.databind.JsonNode nodo,String campo) { c5Importe(c5Dinero(n),nodo.get(campo)); }
+    private void f6Conciliar() throws Exception {
+        var ids=new ArrayList<Integer>();
+        try(var conn=connection();var st=conn.createStatement();var rs=st.executeQuery("SELECT id FROM dbo.cliente")) {
+            while(rs.next())ids.add(rs.getInt(1));
+        }
+        var deuda=c5Dinero("0");var credito=c5Dinero("0");long clientes=0;
+        for(int id:ids) {
+            var independiente=c5Leer(id);deuda=deuda.add(independiente.deuda());credito=credito.add(independiente.credito());
+            if(independiente.deuda().signum()>0)clientes++;
+            var cuenta=c5Get("/api/clientes/"+id+"/estado-cuenta");
+            c5Importe(independiente.deuda(),cuenta.get("deudaPendienteTotal"));c5Importe(independiente.credito(),cuenta.get("creditoDisponible"));
+        }
+        var resumen=f6Resumen("2026-01-01","2026-01-31").get("saldosActuales");
+        c5Importe(deuda,resumen.get("deudaTotal"));c5Importe(credito,resumen.get("creditoDisponible"));
+        assertEquals(clientes,resumen.get("clientesConDeuda").asLong());
+        var deudores=c5Get("/api/clientes/deudores?size=100");
+        assertFalse(deudores.get("hasNext").asBoolean());var suma=c5Dinero("0");
+        for(var d:deudores.get("content"))suma=suma.add(d.get("deudaPendienteTotal").decimalValue());
+        c5Importe(suma,resumen.get("deudaTotal"));
+    }
+    @Test @Order(80) void resumenF6ContratoYSnapshotObligatorio() throws Exception {
+        creditoC4Bootstrap();
+        assertEquals(0,scalar("SELECT snapshot_isolation_state FROM sys.databases WHERE name=DB_NAME()"));
+        String ruta=f6Ruta("2026-01-01","2026-01-31");
+        assertEquals(401,get(ruta,null,null).statusCode());assertEquals(401,get(ruta,"inactive.test",password).statusCode());
+        assertEquals(403,get(ruta,"seller.test",password).statusCode());
+        var fallo=get(ruta,"admin.test",password);assertEquals(503,fallo.statusCode());
+        assertFalse(fallo.body().contains("3952"));assertFalse(fallo.body().contains("SELECT"));verificarPoolEvaluacion();
+        for(String query:List.of("", "?desde=2026-01-01", "?hasta=2026-01-31",
+                "?desde=2026-02-30&hasta=2026-03-01", "?desde=01-01-2026&hasta=2026-01-31",
+                "?desde=2026-02-01&hasta=2026-01-31"))
+            assertEquals(400,get(F6_RUTA+query,"admin.test",password).statusCode());
+        habilitarSnapshotEfimero();
+        var r=f6Resumen("2026-01-01","2026-01-31");
+        assertEquals("America/Lima",r.get("zonaNegocio").asText());java.time.Instant.parse(r.get("consultadoEn").asText());
+        assertEquals("2026-01-01",r.get("periodo").get("desde").asText());
+        assertEquals(0,r.get("ventasPorEntrega").get("cantidadGuiasEntregadas").asLong());
+        for(String bloque:List.of("ventasPorEntrega","movimientosVentasPeriodo","cobranzasPeriodo","saldosActuales","anulacionesPeriodo"))
+            for(var valor:r.get(bloque))assertEquals(0,valor.decimalValue().signum());
+        assertTrue(get(ruta,"admin.test",password).body().contains("\"deudaTotal\":0.00"));
+        var servicio=context.getBean(com.lionsun.operaciones.service.ResumenAdministrativoService.class);
+        try {
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("seller.test","unused",
+                    org.springframework.security.core.authority.AuthorityUtils.createAuthorityList("ROLE_VENDEDOR")));
+            assertThrows(org.springframework.security.access.AccessDeniedException.class,()->servicio.obtener(java.time.LocalDate.now(),java.time.LocalDate.now()));
+        } finally {org.springframework.security.core.context.SecurityContextHolder.clearContext();}
+        verificarPoolEvaluacion();
+    }
+    @Test @Order(81) void resumenF6CicloFinancieroYFechas() throws Exception {
+        c5Iniciar();var cmds=new ArrayList<ComandoC5>();int c=c5Cliente(cmds,"f6-ciclo");
+        int a=c5Guia(cmds,c,"960001","100.01","2026-01-01"),b=c5Guia(cmds,c,"960002","50","2026-01-31");
+        var inicial=f6Resumen("2026-01-01","2026-01-31");f6Monto("150.01",inicial.get("ventasPorEntrega"),"importeVigenteActual");f6Conciliar();
+        String pago1=fifo(c,"40").replace("2026-01-02","2026-01-15");
+        c5Comando(cmds,"POST","/api/cobranzas",pago1,"seller.test","f6-p1",201);f6Conciliar();
+        var p2=c5Comando(cmds,"POST","/api/cobranzas",fifo(c,"200"),"admin.test","f6-p2",201);
+        int fuente=json.readTree(p2.recibo()).get("pagoId").asInt();f6Conciliar();
+        var pagadas=f6Resumen("2026-01-01","2026-01-31");f6Monto("150.01",pagadas.get("ventasPorEntrega"),"importeVigenteActual");
+        f6Monto("89.99",pagadas.get("saldosActuales"),"creditoDisponible");
+        int g=c5Guia(cmds,c,"960003","60","2026-01-10");
+        c5Comando(cmds,"PATCH","/api/guias/"+g,"{\"version\":0,\"motivo\":\"Entrega real\",\"fechaEntrega\":\"2026-02-01\"}","seller.test","f6-fecha",200);
+        var enero=f6Resumen("2026-01-01","2026-01-31");f6Monto("150.01",enero.get("ventasPorEntrega"),"importeInicial");
+        f6Monto("210.01",enero.get("movimientosVentasPeriodo"),"iniciales");
+        var febrero=f6Resumen("2026-02-01","2026-02-28");f6Monto("60",febrero.get("ventasPorEntrega"),"importeInicial");f6Monto("0",febrero.get("movimientosVentasPeriodo"),"iniciales");
+        c5Comando(cmds,"POST",creditoC4Ruta(c),creditoC4Body(g,"20"),"seller.test","f6-c4",201);f6Conciliar();
+        corregirConPagos(cmds,a,"80.01","f6-cor1");corregirConPagos(cmds,a,"70.01","f6-cor2");f6Conciliar();
+        var anulacion=c5Comando(cmds,"POST",anulacionRuta(a),anulacionBody(a),"admin.test","f6-anular",201);
+        String hoy=json.readTree(anulacion.recibo()).get("fechaEfectiva").asText();assertFalse(hoy.startsWith("2026-01"));f6Conciliar();
+        enero=f6Resumen("2026-01-01","2026-01-31");
+        f6Monto("150.01",enero.get("ventasPorEntrega"),"importeInicial");f6Monto("-30",enero.get("ventasPorEntrega"),"correccionesNetasAcumuladas");
+        f6Monto("70.01",enero.get("ventasPorEntrega"),"anulacionesAcumuladas");f6Monto("50",enero.get("ventasPorEntrega"),"importeVigenteActual");
+        assertEquals(2,enero.get("ventasPorEntrega").get("cantidadGuiasEntregadas").asLong());
+        var actual=f6Resumen(hoy,hoy);f6Monto("30",actual.get("movimientosVentasPeriodo"),"abonosCorreccion");
+        c5Comando(cmds,"POST",rutaReversion(fuente),MOTIVO_REV,"admin.test","f6-revertir",201);f6Conciliar();
+        enero=f6Resumen("2026-01-01","2026-01-31");f6Monto("240",enero.get("cobranzasPeriodo"),"bruto");f6Monto("0",enero.get("cobranzasPeriodo"),"reversiones");
+        actual=f6Resumen(hoy,hoy);f6Monto("0",actual.get("cobranzasPeriodo"),"bruto");f6Monto("200",actual.get("cobranzasPeriodo"),"reversiones");f6Monto("-200",actual.get("cobranzasPeriodo"),"neto");
+        f6Monto("-100.01",actual.get("movimientosVentasPeriodo"),"neto");
+        assertEquals(1,actual.get("anulacionesPeriodo").get("cantidad").asLong());
+        assertEquals(2,actual.get("saldosActuales").get("guiasNoAnuladas").asLong());
+        c5Comando(cmds,"PATCH","/api/clientes/"+c+"/estado","{\"version\":0,\"activo\":false,\"motivo\":\"Baja\"}","admin.test","f6-inactivo",200);
+        f6Conciliar();verificarPoolEvaluacion();
+    }
+
+    @Test @Order(82) void resumenF6IntegridadGlobalFueraDePeriodo() throws Exception {
+        c5Iniciar();var cmds=new ArrayList<ComandoC5>();int c=c5Cliente(cmds,"f6-integridad");
+        int g=c5Guia(cmds,c,"960010","100.01","2026-01-01");
+        var p=c5Comando(cmds,"POST","/api/cobranzas",fifo(c,"100.01"),"seller.test","f6-integridad-pago",201);
+        int pago=json.readTree(p.recibo()).get("pagoId").asInt();
+        int app=scalar("SELECT id FROM dbo.aplicacion_pago WHERE pago_id="+pago);
+        int op=scalar("SELECT operacion_alta_id FROM dbo.venta WHERE id="+g);
+        var alterar=List.of(
+            "UPDATE dbo.ajuste SET tipo='CORRECCION_CARGO' WHERE venta_id="+g+" AND tipo='INICIAL'",
+            "INSERT dbo.compensacion_aplicacion(aplicacion_id,operacion_id,monto,fecha_efectiva) VALUES("+app+","+op+",100.02,'2026-01-02')",
+            "INSERT dbo.reversion_pago(pago_id,operacion_id,fecha_efectiva) VALUES("+pago+","+op+",'2026-01-02')",
+            "UPDATE dbo.venta SET operacion_anulacion_id="+op+" WHERE id="+g,
+            "UPDATE dbo.ajuste SET monto=50 WHERE venta_id="+g+" AND tipo='INICIAL'");
+        var restaurar=List.of(
+            "UPDATE dbo.ajuste SET tipo='INICIAL' WHERE venta_id="+g+" AND tipo='CORRECCION_CARGO'",
+            "DELETE dbo.compensacion_aplicacion WHERE aplicacion_id="+app+" AND operacion_id="+op,
+            "DELETE dbo.reversion_pago WHERE pago_id="+pago,
+            "UPDATE dbo.venta SET operacion_anulacion_id=NULL WHERE id="+g,
+            "UPDATE dbo.ajuste SET monto=100.01 WHERE venta_id="+g+" AND tipo='INICIAL'");
+        for(int i=0;i<alterar.size();i++) {
+            ejecutarSql(alterar.get(i));
+            try {
+                var error=get(f6Ruta("1900-01-01","1900-01-01"),"admin.test",password);
+                assertEquals(500,error.statusCode());assertFalse(error.body().contains("SELECT"));assertFalse(error.body().contains("Exception"));
+            } finally {ejecutarSql(restaurar.get(i));}
+            f6Resumen("1900-01-01","1900-01-01");verificarPoolEvaluacion();
+        }
+        f6Conciliar();
+    }
+    @Test @Order(83) void resumenF6SnapshotFrenteACobranzaConfirmada() throws Exception {
+        c5Iniciar();var cmds=new ArrayList<ComandoC5>();int c=c5Cliente(cmds,"f6-snapshot");
+        c5Guia(cmds,c,"960020","100.01","2026-01-01");
+        var antes=f6Resumen("2026-01-01","2026-01-31");guardaEsperas.exigirSinEsperas();
+        var leido=new java.util.concurrent.CountDownLatch(1);var liberar=new java.util.concurrent.CountDownLatch(1);
+        var proxy=(org.springframework.aop.framework.Advised)context.getBean(com.lionsun.operaciones.repository.ResumenAdministrativoRepository.class);
+        var unaVez=new java.util.concurrent.atomic.AtomicBoolean();
+        org.aopalliance.intercept.MethodInterceptor pausa=inv->{
+            if(inv.getMethod().getName().equals("consultar") && unaVez.compareAndSet(false,true)) {
+                var em=org.springframework.orm.jpa.EntityManagerFactoryUtils.getTransactionalEntityManager(context.getBean(EntityManagerFactory.class));
+                assertNotNull(em);
+                assertEquals(5,((Number)em.createNativeQuery("SELECT transaction_isolation_level FROM sys.dm_exec_sessions WHERE session_id=@@SPID",Integer.class).getSingleResult()).intValue());
+                // Establecer la instantánea leyendo datos ANTES del commit del escritor.
+                em.createNativeQuery("SELECT COUNT_BIG(*) FROM dbo.pago",Long.class).getSingleResult();
+                leido.countDown();assertTrue(liberar.await(20,java.util.concurrent.TimeUnit.SECONDS));
+            }
+            return inv.proceed();
+        };
+        var advisor=new org.springframework.aop.support.DefaultPointcutAdvisor(pausa);proxy.addAdvisor(0,advisor);
+        java.util.concurrent.CompletableFuture<HttpResponse<String>> lector=null;
+        try {
+            lector=java.util.concurrent.CompletableFuture.supplyAsync(()->{
+                try {return get(f6Ruta("2026-01-01","2026-01-31"),"admin.test",password);}
+                catch(Exception e){throw new java.util.concurrent.CompletionException(e);}
+            });
+            assertTrue(leido.await(10,java.util.concurrent.TimeUnit.SECONDS));
+            c5Comando(cmds,"POST","/api/cobranzas",fifo(c,"40.01"),"seller.test","f6-snapshot-pago",201);
+            assertFalse(lector.isDone());liberar.countDown();
+            var response=lector.get(20,java.util.concurrent.TimeUnit.SECONDS);assertEquals(200,response.statusCode(),response.body());
+            var durante=json.readTree(response.body());
+            assertEquals(antes.get("saldosActuales"),durante.get("saldosActuales"));
+            assertEquals(antes.get("cobranzasPeriodo"),durante.get("cobranzasPeriodo"));
+        } finally {
+            liberar.countDown();
+            try {if(lector!=null)lector.get(20,java.util.concurrent.TimeUnit.SECONDS);}
+            finally {proxy.removeAdvisor(advisor);}
+        }
+        guardaEsperas.exigirSinEsperas();
+        var despues=f6Resumen("2026-01-01","2026-01-31");
+        c5Importe(antes.get("cobranzasPeriodo").get("bruto").decimalValue().add(c5Dinero("40.01")),despues.get("cobranzasPeriodo").get("bruto"));
+        c5Importe(antes.get("saldosActuales").get("deudaTotal").decimalValue().subtract(c5Dinero("40.01")),despues.get("saldosActuales").get("deudaTotal"));
+        f6Conciliar();verificarPoolEvaluacion();
+    }
+
+    @FunctionalInterface private interface PasoCierreF6<T> { T ejecutar() throws Exception; }
+    private Path cierreF6Evidencia=Path.of("target/f6-calentamiento-etapas.txt");
+    private Path cierreF6Diagnostico=Path.of("target/f6-calentamiento-diagnostico.txt");
+    private boolean cierreF6IncluirDeudores;
+    private final java.util.concurrent.atomic.AtomicBoolean cierreF6CapturaUnica=new java.util.concurrent.atomic.AtomicBoolean();
+    private boolean cierreF6Activo;
+    private tools.jackson.databind.JsonNode cierreF6CsrfInicial;
+    private String cierreF6CookieInicial;
+
+    private String cierreF6CookieCsrf() {
+        var cookies=((CookieManager)client.cookieHandler().orElseThrow()).getCookieStore()
+            .get(URI.create("http://127.0.0.1:"+port+"/api/auth/csrf")).stream()
+            .filter(c->c.getName().equals("XSRF-TOKEN") && !c.hasExpired()).toList();
+        assertTrue(cookies.size()<=1,"Contexto CSRF ambiguo");
+        return cookies.isEmpty()?null:cookies.getFirst().getValue();
+    }
+    private tools.jackson.databind.JsonNode cierreF6ValidarToken(HttpResponse<String> respuesta) throws Exception {
+        assertEquals(200,respuesta.statusCode(),"Fallo al obtener CSRF real");
+        var token=json.readTree(respuesta.body());
+        for(String campo:List.of("headerName","parameterName","token"))
+            assertTrue(token.hasNonNull(campo) && token.get(campo).isTextual() && !token.get(campo).asText().isBlank(),"Respuesta CSRF invalida");
+        var cookie=cierreF6CookieCsrf();assertTrue(cookie!=null && !cookie.isBlank(),"Falta cookie CSRF");
+        return token;
+    }
+    private tools.jackson.databind.JsonNode cierreF6Token(String usuario) throws Exception {
+        guardaEsperas.exigirSinEsperas();
+        var inicial=cierreF6CsrfInicial;var cookie=cierreF6CookieInicial;
+        cierreF6CsrfInicial=null;cierreF6CookieInicial=null; // Una sola reutilización y sin cruzar identidad.
+        if(inicial!=null && usuario.equals("admin.test") && Objects.equals(cookie,cierreF6CookieCsrf())) {
+            if(diagnosticoGetF6) getF6Evento("CSRF_INICIAL_REUTILIZADO mismo usuario y cookie");
+            else cierreF6Registrar(cierreF6Evidencia,"CSRF_INICIAL_REUTILIZADO mismo usuario y cookie");
+            return inicial;
+        }
+        var respuesta=get("/api/auth/csrf",usuario,password); // Guarda10s evaluada antes de devolver el GET.
+        guardaEsperas.exigirSinEsperas();
+        return cierreF6ValidarToken(respuesta);
+    }
+    private void cierreF6PrimerHttp() throws Exception {
+        guardaEsperas.exigirSinEsperas();
+        assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+        long inicio=System.nanoTime();long presupuesto=java.util.concurrent.TimeUnit.SECONDS.toNanos(20);
+        long duracion=-1;
+        java.util.concurrent.CompletableFuture<HttpResponse<String>> pendiente=null;
+        boolean aprobado=false;
+        try {
+            var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/auth/csrf"))
+                .header("Authorization",basic("admin.test",password)).GET().build();
+            // Preparación explícita: no usa get(), no altera ni limpia GuardaEsperas financiera.
+            pendiente=client.sendAsync(request,HttpResponse.BodyHandlers.ofString());
+            long restante=presupuesto-(System.nanoTime()-inicio);
+            assertTrue(restante>0,"Presupuesto inicial HTTP agotado");
+            var respuesta=pendiente.get(restante,java.util.concurrent.TimeUnit.NANOSECONDS);
+            var token=cierreF6ValidarToken(respuesta);
+            guardaEsperas.exigirSinEsperas();
+            cierreF6CsrfInicial=token;cierreF6CookieInicial=cierreF6CookieCsrf();
+            duracion=System.nanoTime()-inicio;
+            assertTrue(duracion<presupuesto,"Primer HTTP alcanzo el presupuesto de20000ms");aprobado=true;
+        } finally {
+            if(pendiente!=null && !pendiente.isDone())pendiente.cancel(true);
+            if(!aprobado){cierreF6CsrfInicial=null;cierreF6CookieInicial=null;}
+            if(duracion<0)duracion=System.nanoTime()-inicio;
+            cierreF6Registrar(cierreF6Evidencia,"PRIMER_HTTP presupuestoMs=20000 duracionMs="
+                +java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(duracion)+" aprobado="+aprobado);
+        }
+    }
+    private void cierreF6Registrar(Path archivo,String texto) throws java.io.IOException {
+        Files.writeString(archivo,java.time.Instant.now()+" "+texto+System.lineSeparator(),
+                StandardOpenOption.CREATE,StandardOpenOption.APPEND);
+    }
+    private void cierreF6RegistrarHttp(String metodo,String ruta,HttpResponse<String> respuesta,long inicio) throws java.io.IOException {
+        cierreF6Registrar(cierreF6Evidencia,"HTTP_FIN metodo="+metodo+" ruta="+ruta+" status="
+                +(respuesta==null?"SIN_RESPUESTA":respuesta.statusCode())+" duracionNs="+(System.nanoTime()-inicio)
+                +" guarda="+guardaEsperas.primeraIncidencia());
+        if(respuesta!=null && respuesta.statusCode()>=400) {
+            String cuerpo=respuesta.body();String minusculas=cuerpo.toLowerCase(Locale.ROOT);
+            boolean sensible=List.of("password","recibo","clave","idempotencia","secret").stream().anyMatch(minusculas::contains);
+            cierreF6Registrar(cierreF6Evidencia,"ERROR_HTTP cuerpo="+(sensible?"OMITIDO_POR_SEGURIDAD":cuerpo));
+        }
+    }
+    private <T> T cierreF6Paso(String nombre,java.time.LocalDate dia,
+            java.util.concurrent.ScheduledExecutorService observador,PasoCierreF6<T> accion) throws Exception {
+        guardaEsperas.exigirSinEsperas();
+        assertEquals(dia,java.time.LocalDate.now(java.time.ZoneId.of("America/Lima")),"Cambio inesperado de dia");
+        assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+        long inicio=System.nanoTime();cierreF6Registrar(cierreF6Evidencia,"INICIO "+nombre);
+        // Una captura ligera por ejecución; no SQL diagnóstico ni volcados globales de hilos.
+        var muestra=observador.schedule(()->cierreF6Capturar(nombre),10,java.util.concurrent.TimeUnit.SECONDS);
+        try {
+            T resultado=accion.ejecutar();
+            guardaEsperas.exigirSinEsperas();
+            assertEquals(dia,java.time.LocalDate.now(java.time.ZoneId.of("America/Lima")),"Cambio inesperado de dia");
+            cierreF6Registrar(cierreF6Evidencia,"APROBADO "+nombre);
+            return resultado;
+        } catch(Exception | AssertionError e) {
+            cierreF6Registrar(cierreF6Evidencia,"INCIDENTE "+nombre+" tipo="+e.getClass().getSimpleName()
+                    +" guarda="+guardaEsperas.primeraIncidencia());
+            cierreF6Capturar(nombre+":incidente");
+            throw e;
+        } finally {
+            muestra.cancel(false);
+            cierreF6Registrar(cierreF6Evidencia,"FIN "+nombre+" duracionMs="
+                    +java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-inicio));
+        }
+    }
+    private void cierreF6Capturar(String etapa) {
+        if(!cierreF6CapturaUnica.compareAndSet(false,true))return;
+        long inicio=System.nanoTime();
+        // Captura local ligera, sin conexiones SQL, volcados globales ni esperas externas.
+        var salida=new StringBuilder("ETAPA ").append(etapa).append(" pid=").append(ProcessHandle.current().pid()).append('\n');
+        try {
+            var pool=context.getBean(HikariDataSource.class).getHikariPoolMXBean();
+            salida.append("Hikari active=").append(pool.getActiveConnections()).append(" idle=").append(pool.getIdleConnections())
+                    .append(" total=").append(pool.getTotalConnections()).append(" esperando=").append(pool.getThreadsAwaitingConnection()).append('\n');
+            salida.append("primeraIncidencia=").append(guardaEsperas.primeraIncidencia()).append('\n');
+            cierreF6Registrar(cierreF6Diagnostico,salida.toString());
+        } catch(Exception | AssertionError fallo) {
+            try {cierreF6Registrar(cierreF6Diagnostico,"Diagnostico no disponible etapa="+etapa+" tipo="+fallo.getClass().getSimpleName());}
+            catch(java.io.IOException ignorada) { /* La excepción original del escenario conserva prioridad. */ }
+        } finally {
+            try {cierreF6Registrar(cierreF6Diagnostico,"CAPTURA_FIN duracionNs="+(System.nanoTime()-inicio));}
+            catch(java.io.IOException ignorada) { /* No sustituir el error original. */ }
+        }
+    }
+    private void cierreF6Fecha(tools.jackson.databind.JsonNode recibo,String campo,java.time.LocalDate fecha) {
+        assertEquals(fecha.toString(),recibo.get(campo).asText());
+        assertEquals(fecha,java.time.Instant.parse(recibo.get("registradoEn").asText()).atZone(java.time.ZoneId.of("America/Lima")).toLocalDate());
+    }
+    private void cierreF6Auditar(List<ComandoC5> comandos) throws Exception {
+        guardaEsperas.exigirSinEsperas();
+        try(var etapa=etapaPrueba("JDBC:auditoria-cierre-F6")){c5Trazas(comandos);}
+        guardaEsperas.exigirSinEsperas();
+    }
+    private void cierreF6ValidarPreparacionHttp() throws Exception {
+        assertEquals(0,scalar("SELECT (SELECT COUNT(*) FROM dbo.cliente)+(SELECT COUNT(*) FROM dbo.venta)+(SELECT COUNT(*) FROM dbo.ajuste)+(SELECT COUNT(*) FROM dbo.pago)+(SELECT COUNT(*) FROM dbo.cobranza)+(SELECT COUNT(*) FROM dbo.aplicacion_pago)+(SELECT COUNT(*) FROM dbo.compensacion_aplicacion)+(SELECT COUNT(*) FROM dbo.reversion_pago)+(SELECT COUNT(*) FROM dbo.operacion)"));
+        var ds=context.getBean(javax.sql.DataSource.class);
+        try(var etapa=etapaPrueba("JDBC:disponibilidad-HTTP-sin-transacciones");var a=ds.getConnection();var b=ds.getConnection();var c=ds.getConnection()) {
+            for(var conn:List.of(a,b,c)) {
+                assertTrue(conn.getAutoCommit());
+                try(var st=conn.createStatement();var rs=st.executeQuery("SELECT @@TRANCOUNT")) {assertTrue(rs.next());assertEquals(0,rs.getInt(1));}
+            }
+        }
+        guardaEsperas.exigirSinEsperas();creditoC4Pool();
+    }
+    private void cierreF6Comprobar(int cliente,int g1,int g2,java.time.LocalDate desde,java.time.LocalDate hasta,
+            java.time.LocalDate dia,String deuda,String credito,String aplicado,String vigente,
+            String abono,String anulacion,String netoVentas,boolean revertido,int activas,long version1,long version2) throws Exception {
+        var p=f6Resumen(desde.toString(),hasta.toString());var q=f6Resumen(dia.toString(),dia.toString());
+        var entrega=p.get("ventasPorEntrega");f6Monto("150.01",entrega,"importeInicial");
+        f6Monto(new java.math.BigDecimal(abono).negate().toPlainString(),entrega,"correccionesNetasAcumuladas");
+        f6Monto(anulacion,entrega,"anulacionesAcumuladas");f6Monto(vigente,entrega,"importeVigenteActual");
+        assertEquals(2,entrega.get("cantidadGuiasEntregadas").asInt());
+        var mp=p.get("movimientosVentasPeriodo");f6Monto("150.01",mp,"iniciales");f6Monto("150.01",mp,"neto");
+        for(String campo:List.of("cargosCorreccion","abonosCorreccion","anulaciones"))f6Monto("0",mp,campo);
+        var mq=q.get("movimientosVentasPeriodo");f6Monto("0",mq,"iniciales");f6Monto("0",mq,"cargosCorreccion");
+        f6Monto(abono,mq,"abonosCorreccion");f6Monto(anulacion,mq,"anulaciones");f6Monto(netoVentas,mq,"neto");
+        f6Monto("200.02",p.get("cobranzasPeriodo"),"bruto");f6Monto("0",p.get("cobranzasPeriodo"),"reversiones");f6Monto("200.02",p.get("cobranzasPeriodo"),"neto");
+        f6Monto("0",q.get("cobranzasPeriodo"),"bruto");f6Monto(revertido?"200.02":"0",q.get("cobranzasPeriodo"),"reversiones");f6Monto(revertido?"-200.02":"0",q.get("cobranzasPeriodo"),"neto");
+        for(var vista:List.of(p,q)) {
+            f6Monto(deuda,vista.get("saldosActuales"),"deudaTotal");f6Monto(credito,vista.get("saldosActuales"),"creditoDisponible");
+            assertEquals(activas,vista.get("saldosActuales").get("guiasNoAnuladas").asInt());
+            assertEquals(1,vista.get("saldosActuales").get("clientesConDeuda").asInt());
+        }
+        assertEquals(0,p.get("anulacionesPeriodo").get("cantidad").asInt());
+        assertEquals(activas==1?1:0,q.get("anulacionesPeriodo").get("cantidad").asInt());
+        var r=cierreF6ConciliarC5(cliente,g1,g2,deuda,credito,aplicado,vigente,revertido);
+        // false = principal: mantiene exactamente la lectura y todas sus assertions aprobadas.
+        // true = complementaria: deudores no depende de una lectura de estado de cuenta.
+        if(!cierreF6IncluirDeudores) {
+            var cuenta=c5Get("/api/clientes/"+cliente+"/estado-cuenta");f6Monto(deuda,cuenta,"deudaPendienteTotal");f6Monto(credito,cuenta,"creditoDisponible");
+            f6Monto(aplicado,cuenta,"totalAplicado");f6Monto(vigente,cuenta,"importeVigenteTotal");assertEquals(1,cuenta.get("cantidadGuiasPendientes").asInt());
+        }
+        if(cierreF6IncluirDeudores)cierreF6ConciliarDeudores(cliente,deuda);
+        var detalle1=c5Get("/api/guias/"+g1);var detalle2=c5Get("/api/guias/"+g2);
+        assertEquals(version1,detalle1.get("version").asLong());assertEquals(version2,detalle2.get("version").asLong());
+        assertEquals(desde.toString(),detalle1.get("fechaEntrega").asText());assertEquals(desde.toString(),detalle2.get("fechaEntrega").asText());
+        if(activas==1) {assertEquals(c5Dinero("0"),r.guias().get(g1).vigente());assertEquals(c5Dinero("0"),r.guias().get(g1).aplicado());}
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.pago"));assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.cobranza"));
+        assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.cliente"));assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.operacion WHERE tipo='REGISTRAR_COBRANZA'"));
+        cierreF6Registrar(cierreF6Evidencia,"CONCILIACION_APROBADA deuda="+deuda+" credito="+credito+" aplicado="+aplicado
+                +" ventaVigenteP="+vigente+" movimientoVentasQ="+netoVentas+" revertido="+revertido
+                +" guiasNoAnuladas="+activas+" clientesConDeuda=1 C5_versiones=true cuentaVerificada="+!cierreF6IncluirDeudores
+                +" deudoresVerificados="+cierreF6IncluirDeudores);
+    }
+    private com.lionsun.testsupport.ConciliacionFinanciera.Resultado cierreF6ConciliarC5(
+            int cliente,int g1,int g2,String deuda,String credito,String aplicado,String vigente,boolean revertido) throws Exception {
+        var r=c5Leer(cliente); // Filas originales; no depende de los agregados de F6-A.
+        com.lionsun.testsupport.ConciliacionFinanciera.comprobar(r,deuda,credito);
+        assertEquals(c5Dinero(aplicado),r.aplicado());assertEquals(c5Dinero(vigente),r.obligaciones());
+        assertEquals(c5Dinero("200.02"),r.originales());assertEquals(c5Dinero(revertido?"200.02":"0"),r.revertidos());
+        assertEquals(c5Dinero(revertido?"0":"200.02"),r.aplicado().add(r.credito()));
+        assertEquals(c5Dinero("0"),r.guias().get(g1).saldo());assertEquals(c5Dinero(deuda),r.guias().get(g2).saldo());
+        cierreF6Registrar(cierreF6Evidencia,"C5_APROBADO deuda="+deuda+" credito="+credito+" aplicado="+aplicado+" obligacion="+vigente);
+        return r;
+    }
+    private void cierreF6ConciliarDeudores(int cliente,String deuda) throws Exception {
+        var deudores=c5Get("/api/clientes/deudores?size=100");assertFalse(deudores.get("hasNext").asBoolean());
+        assertEquals(1,deudores.get("content").size());f6Monto(deuda,deudores.get("content").get(0),"deudaPendienteTotal");
+        assertEquals(cliente,deudores.get("content").get(0).get("clienteId").asInt());
+    }
+    // Un delegado nuevo por método: cierre completo incluso si start() falla parcialmente.
+    void ejecutarCierreF6Aislado(boolean incluirDeudores) throws Exception {
+        cierreFuncionalF6=true;
+        try { start();cierreF6EjecutarEscenario(incluirDeudores); }
+        finally { stop(); }
+    }
+    private void cierreF6EjecutarEscenario(boolean incluirDeudores) throws Exception {
+        cierreF6IncluirDeudores=incluirDeudores;
+        String prefijo="target/f6-"+(incluirDeudores?"conciliacion-deudores-":"funcional-")+UUID.randomUUID();
+        cierreF6Evidencia=Path.of(prefijo+"-etapas.txt");cierreF6Diagnostico=Path.of(prefijo+"-diagnostico.txt");
+        if(cierreFuncionalF6)assertFalse(Files.exists(cierreF6Evidencia),"No sobrescribir ni repetir una ejecución funcional previa");
+        Files.writeString(cierreF6Evidencia,"");Files.writeString(cierreF6Diagnostico,"");
+        var q=java.time.LocalDate.now(java.time.ZoneId.of("America/Lima"));
+        var mes=java.time.YearMonth.from(q).minusMonths(1);var p=mes.atDay(1);var hasta=mes.atEndOfMonth();
+        var observador=java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r->{var t=new Thread(r,"f6-cierre-observador");t.setDaemon(true);return t;});
+        var cmds=new ArrayList<ComandoC5>();
+        try {
+            cierreF6Activo=true;
+            cierreF6Paso("preparar-identidades",q,observador,()->{
+                assertTrue(users().findAll().isEmpty());
+                context.getBean(PrimerAdministradorService.class).crear("Administrador cierre F6","admin.test",password);
+                users().saveAndFlush(Usuario.builder().nombre("Vendedor cierre F6").username("seller.test")
+                    .passwordHash(context.getBean(PasswordEncoder.class).encode(password)).rol(RolUsuario.VENDEDOR).activo(true).build());
+                habilitarSnapshotEfimero();return null;
+            });
+            cierreF6Paso("primer-HTTP-admin-preparacion-20s",q,observador,()->{cierreF6PrimerHttp();return null;});
+            cierreF6Paso("validar-preparacion-HTTP",q,observador,()->{cierreF6ValidarPreparacionHttp();return null;});
+            int c=cierreF6Paso("crear-cliente",q,observador,()->json.readTree(c5Comando(cmds,"POST","/api/clientes",
+                "{\"nombre\":\"f6-cierre-cliente\"}","admin.test","f6-cierre-cliente",201).recibo()).get("cliente").get("id").asInt());
+            int g1=cierreF6Paso("crear-G1",q,observador,()->c5Guia(cmds,c,"960101","100.01",p.toString()));
+            var pago=cierreF6Paso("ingreso-original",q,observador,()->c5Comando(cmds,"POST","/api/cobranzas",fifo(c,"200.02").replace("2026-01-02",p.toString()),"seller.test","f6-cierre-pago",201));
+            var rp=json.readTree(pago.recibo());int fuente=rp.get("pagoId").asInt();
+            assertEquals(p.toString(),rp.get("fechaPago").asText());cierreF6Fecha(rp,"fechaAplicacion",q);
+            f6Monto("100.01",rp,"importeTotalAplicado");f6Monto("100.01",rp,"creditoGenerado");
+            int g2=cierreF6Paso("crear-G2",q,observador,()->c5Guia(cmds,c,"960102","50",p.toString()));
+            cierreF6Paso("comprobar-preparacion",q,observador,()->{cierreF6Comprobar(c,g1,g2,p,hasta,q,"50","100.01","100.01","150.01","0","0","0",false,2,1,0);return null;});
+            cierreF6Registrar(cierreF6Evidencia,"FECHAS_VERIFICADAS_ANTES_C4 P="+mes+" Q="+q);
+            var c4=cierreF6Paso("C4",q,observador,()->c5Comando(cmds,"POST",creditoC4Ruta(c),creditoC4Body(g2,"30"),"seller.test","f6-cierre-c4",201));
+            var rc4=json.readTree(c4.recibo());cierreF6Fecha(rc4,"fechaEfectiva",q);f6Monto("30",rc4,"importeTotalAplicado");assertEquals(1,rc4.get("aplicaciones").size());
+            cierreF6Paso("conciliar-C4",q,observador,()->{cierreF6Comprobar(c,g1,g2,p,hasta,q,"20","70.01","130.01","150.01","0","0","0",false,2,1,1);cierreF6Auditar(List.of(c4));return null;});
+            var correccion=cierreF6Paso("correccion",q,observador,()->c5Comando(cmds,"PATCH","/api/guias/"+g1+"/importe",importeRequest(1,"80.01"),"admin.test","f6-cierre-corregir",200));
+            var rc=json.readTree(correccion.recibo());cierreF6Fecha(rc,"fechaEfectiva",q);f6Monto("20",rc,"creditoLiberado");
+            assertEquals(1,rc.get("compensaciones").size());f6Monto("20",rc.get("compensaciones").get(0),"monto");
+            cierreF6Paso("conciliar-correccion",q,observador,()->{cierreF6Comprobar(c,g1,g2,p,hasta,q,"20","90.01","110.01","130.01","20","0","-20",false,2,2,1);cierreF6Auditar(List.of(correccion));return null;});
+            var anulacion=cierreF6Paso("anulacion",q,observador,()->c5Comando(cmds,"POST",anulacionRuta(g1),"{\"version\":2,\"motivo\":\"Anular guia cierre F6\"}","admin.test","f6-cierre-anular",201));
+            var ra=json.readTree(anulacion.recibo());cierreF6Fecha(ra,"fechaEfectiva",q);f6Monto("80.01",ra,"importeAjuste");f6Monto("80.01",ra,"creditoLiberado");
+            assertEquals(1,ra.get("compensaciones").size());f6Monto("80.01",ra.get("compensaciones").get(0),"monto");
+            cierreF6Paso("conciliar-anulacion",q,observador,()->{cierreF6Comprobar(c,g1,g2,p,hasta,q,"20","170.02","30","50","20","80.01","-100.01",false,1,3,1);cierreF6Auditar(List.of(anulacion));return null;});
+            var reversion=cierreF6Paso("reversion-C2",q,observador,()->c5Comando(cmds,"POST",rutaReversion(fuente),MOTIVO_REV,"admin.test","f6-cierre-revertir",201));
+            var rr=json.readTree(reversion.recibo());cierreF6Fecha(rr,"fechaEfectiva",q);f6Monto("200.02",rr,"montoRevertido");
+            assertEquals(1,rr.get("aplicaciones").size());f6Monto("30",rr.get("aplicaciones").get(0),"montoCompensado");
+            cierreF6Paso("conciliar-reversion",q,observador,()->{cierreF6Comprobar(c,g1,g2,p,hasta,q,"50","0","0","50","20","80.01","-100.01",true,1,4,2);cierreF6Auditar(List.of(reversion));return null;});
+            cierreF6Paso("auditoria-versiones-recursos",q,observador,()->{
+                cierreF6Auditar(cmds);
+                assertEquals(2,scalar("SELECT COUNT(*) FROM dbo.aplicacion_pago"));assertEquals(3,scalar("SELECT COUNT(*) FROM dbo.compensacion_aplicacion"));
+                assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.reversion_pago WHERE pago_id="+fuente));
+                assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.ajuste WHERE venta_id="+g1+" AND tipo='CORRECCION_ABONO' AND monto=20.00"));
+                assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.ajuste WHERE venta_id="+g1+" AND tipo='ANULACION' AND monto=80.01"));
+                var estado=c5Get("/api/guias/"+g1);assertEquals("ANULADA",estado.get("estado").asText());f6Monto("0",estado,"importeVigente");f6Monto("0",estado,"saldoPendiente");
+                verificarPoolEvaluacion();creditoC4Pool();return null;
+            });
+            cierreF6Registrar(cierreF6Evidencia,"VERIFICACION_COMPLETADA P="+mes+" Q="+q
+                    +" cobertura="+(incluirDeudores?"CONCILIACION_COMPLEMENTARIA_DEUDORES":"FUNCIONAL_F6_C5_SIN_DEUDORES")
+                    +" latenciaSinIncidencias="+(guardaEsperas.primeraIncidencia()==null));
+        } catch(Exception | AssertionError incidente) {
+            cierreF6Registrar(cierreF6Evidencia,"ESCENARIO_DETENIDO tipo="+incidente.getClass().getSimpleName()
+                    +" resultadoFuncional=INCOMPLETO incidenciaLatencia="+guardaEsperas.primeraIncidencia());
+            cierreF6Capturar("escenario-detenido");throw incidente;
+        } finally {
+            cierreF6Activo=false;cierreF6CsrfInicial=null;cierreF6CookieInicial=null;cierreF6IncluirDeudores=false;
+            observador.shutdownNow();assertTrue(observador.awaitTermination(5,java.util.concurrent.TimeUnit.SECONDS),"Observador pendiente de cierre");
+        }
+    }
+
+    // Diagnóstico opt-in: no SQL ni barreras en la conexión financiera. Los demás métodos conservan su recorrido.
+    private static final class MedicionGetF6 {
+        final Path archivo;
+        MedicionGetF6(boolean funcional) {archivo=Path.of("target/"+(funcional?"f6-funcional-":"f6-get-")+UUID.randomUUID()+".txt");}
+        final java.util.concurrent.atomic.AtomicInteger llamadas=new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicBoolean captura=new java.util.concurrent.atomic.AtomicBoolean();
+        volatile boolean httpActivo;
+        volatile Thread hiloRepository;
+        volatile long arranqueInicio,httpInicio,httpFin,repositoryInicio,repositoryFin,validacionFin,servicioFin;
+    }
+    private static final class RelojGetF6 extends java.time.Clock {
+        private final java.time.Clock delegado;
+        private final MedicionGetF6 medicion;
+        RelojGetF6(java.time.Clock delegado,MedicionGetF6 medicion) {this.delegado=delegado;this.medicion=medicion;}
+        @Override public java.time.ZoneId getZone() {return delegado.getZone();}
+        @Override public java.time.Clock withZone(java.time.ZoneId zona) {return new RelojGetF6(delegado.withZone(zona),medicion);}
+        @Override public java.time.Instant instant() {
+            // construir() evalúa clock.instant() después de todas sus validaciones financieras.
+            // El intervalo incluye getters de proyección y construcción de DTO previos, excluye commit y serialización.
+            if(medicion.httpActivo && Thread.currentThread()==medicion.hiloRepository
+                    && medicion.repositoryFin!=0 && medicion.validacionFin==0)
+                medicion.validacionFin=System.nanoTime();
+            return delegado.instant(); // Mismo reloj y valor real; no fechas ficticias ni cambios en fórmulas.
+        }
+    }
+    private synchronized void getF6Evento(String texto) {
+        try { Files.writeString(medicionGetF6.archivo,java.time.Instant.now()+" "+texto+System.lineSeparator(),
+                StandardOpenOption.CREATE,StandardOpenOption.APPEND); }
+        catch(java.io.IOException e) {throw new java.io.UncheckedIOException(e);}
+    }
+    private <T> T getF6Preparar(String nombre,PasoCierreF6<T> accion) throws Exception {
+        guardaEsperas.exigirSinEsperas();
+        assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+        long inicio=System.nanoTime();getF6Evento("PREPARACION_INICIO etapa="+nombre);
+        try { T resultado=accion.ejecutar();guardaEsperas.exigirSinEsperas();return resultado; }
+        finally {getF6Evento("PREPARACION_FIN etapa="+nombre+" duracionNs="+(System.nanoTime()-inicio)
+                +" incidencia="+guardaEsperas.primeraIncidencia());}
+    }
+    private void getF6PrimerHttp() throws Exception {
+        long inicio=System.nanoTime();boolean aprobado=false;
+        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/auth/csrf"))
+                .header("Authorization",basic("admin.test",password)).GET().build();
+        var pendiente=client.sendAsync(request,HttpResponse.BodyHandlers.ofString());
+        try {
+            long restante=java.util.concurrent.TimeUnit.SECONDS.toNanos(20)-(System.nanoTime()-inicio);
+            assertTrue(restante>0);
+            var respuesta=pendiente.get(restante,java.util.concurrent.TimeUnit.NANOSECONDS);
+            getF6Evento("PRIMER_HTTP status="+respuesta.statusCode());
+            cierreF6CsrfInicial=cierreF6ValidarToken(respuesta);cierreF6CookieInicial=cierreF6CookieCsrf();
+            long duracion=System.nanoTime()-inicio;
+            assertTrue(duracion<java.util.concurrent.TimeUnit.SECONDS.toNanos(20));aprobado=true;
+        } finally {
+            if(!pendiente.isDone())pendiente.cancel(true);
+            if(!aprobado){cierreF6CsrfInicial=null;cierreF6CookieInicial=null;}
+            getF6Evento("PRIMER_HTTP_FIN duracionNs="+(System.nanoTime()-inicio)+" aprobado="+aprobado+" presupuestoMs=20000");
+        }
+    }
+    private void getF6Observar(java.util.concurrent.ExecutorService consulta) {
+        if(!medicionGetF6.httpActivo || !medicionGetF6.captura.compareAndSet(false,true))return;
+        long inicio=System.nanoTime();java.util.concurrent.Future<String> pendiente=null;
+        try {
+            var pool=context.getBean(HikariDataSource.class).getHikariPoolMXBean();
+            getF6Evento("OBSERVADOR_INICIO presupuestoMs=3000 active="+pool.getActiveConnections()+" idle="
+                    +pool.getIdleConnections()+" pending="+pool.getThreadsAwaitingConnection());
+            var hilo=medicionGetF6.hiloRepository;
+            if(hilo!=null) {
+                var traza=Arrays.stream(hilo.getStackTrace()).limit(48).map(StackTraceElement::toString).toList();
+                getF6Evento("HILO_REPOSITORY nombre="+hilo.getName()+" estado="+hilo.getState()+" traza="+traza);
+            }
+            pendiente=consulta.submit(()->getF6MuestraSql());
+            long restante=java.util.concurrent.TimeUnit.SECONDS.toNanos(3)-(System.nanoTime()-inicio);
+            if(restante<=0)throw new java.util.concurrent.TimeoutException();
+            getF6Evento(pendiente.get(restante,java.util.concurrent.TimeUnit.NANOSECONDS));
+        } catch(Exception e) {getF6Evento("OBSERVADOR_INCOMPLETO tipo="+e.getClass().getSimpleName());}
+        finally {
+            if(pendiente!=null && !pendiente.isDone())pendiente.cancel(true);
+            getF6Evento("OBSERVADOR_FIN duracionNs="+(System.nanoTime()-inicio));
+        }
+    }
+    private String getF6MuestraSql() throws Exception {
+        assertTrue(sql.isRunning());assertTrue(database.matches("lionsun_f1_[0-9a-f]{32}"));
+        var propiedades=new Properties();propiedades.setProperty("user",sql.getUsername());propiedades.setProperty("password",sql.getPassword());
+        // Solo esta conexión diagnóstica independiente; no cambia Hikari, HTTP ni JDBC financieros.
+        propiedades.setProperty("loginTimeout","1");propiedades.setProperty("socketTimeout","1000");
+        propiedades.setProperty("cancelQueryTimeout","1");
+        long inicio=System.nanoTime();
+        try(var conn=new ContainerOnlyDriver().connect(capability,propiedades);var st=conn.createStatement()) {
+            assertEquals(database,conn.getCatalog());assertTrue(conn.getAutoCommit());st.setQueryTimeout(1);
+            var salida=new StringBuilder("SQL_CANDIDATOS sin_correlacion_directa_de_conexion ");int filas=0;
+            // Una sentencia, TOP(2), solo peticiones activas de nuestra base que coincidan con F6-A.
+            // No recorre sesiones ni locks ni planes. Se excluye la propia consulta del observador.
+            try(var rs=st.executeQuery("""
+                SELECT TOP(2) r.session_id,r.request_id,r.status,r.wait_type,r.wait_time,r.blocking_session_id,
+                  r.cpu_time,r.total_elapsed_time,r.logical_reads,r.reads,r.writes,r.open_transaction_count,r.transaction_id
+                FROM sys.dm_exec_requests r OUTER APPLY sys.dm_exec_sql_text(r.sql_handle) t
+                WHERE r.database_id=DB_ID() AND r.session_id<>@@SPID
+                  AND t.text LIKE '%WITH ajustes AS (%' AND t.text LIKE '%FROM entrega e CROSS JOIN movimientos m%'
+                """)) {
+                while(rs.next()) {filas++;for(int i=1;i<=rs.getMetaData().getColumnCount();i++)
+                    salida.append(rs.getMetaData().getColumnLabel(i)).append('=').append(rs.getString(i)).append(' ');}
+            }
+            return salida.append("filas=").append(filas).append(" duracionNs=").append(System.nanoTime()-inicio)
+                    .append(" repositoryEnCurso=").append(medicionGetF6.repositoryInicio!=0 && medicionGetF6.repositoryFin==0).toString();
+        }
+    }
+    private void getF6Verificar(HttpResponse<String> respuesta,java.time.LocalDate p,java.time.LocalDate q) throws Exception {
+        assertEquals(200,respuesta.statusCode());
+        var r=json.readTree(respuesta.body());
+        assertFalse(respuesta.body().contains("password"));assertFalse(respuesta.body().contains("recibo"));
+        assertFalse(respuesta.body().contains("idempotencia"));getF6Evento("RESPUESTA_F6 "+respuesta.body());
+        assertEquals(8,r.size());
+        assertEquals(p.toString(),r.get("periodo").get("desde").asText());assertEquals(q.toString(),r.get("periodo").get("hasta").asText());
+        assertEquals("America/Lima",r.get("zonaNegocio").asText());java.time.Instant.parse(r.get("consultadoEn").asText());
+        var entrega=r.get("ventasPorEntrega");assertEquals(5,entrega.size());
+        f6Monto("150.01",entrega,"importeInicial");f6Monto("0.00",entrega,"correccionesNetasAcumuladas");
+        f6Monto("0.00",entrega,"anulacionesAcumuladas");f6Monto("150.01",entrega,"importeVigenteActual");assertEquals(2,entrega.get("cantidadGuiasEntregadas").asLong());
+        var ventas=r.get("movimientosVentasPeriodo");assertEquals(5,ventas.size());
+        f6Monto("150.01",ventas,"iniciales");f6Monto("0.00",ventas,"cargosCorreccion");f6Monto("0.00",ventas,"abonosCorreccion");
+        f6Monto("0.00",ventas,"anulaciones");f6Monto("150.01",ventas,"neto");
+        var cobros=r.get("cobranzasPeriodo");assertEquals(3,cobros.size());
+        f6Monto("200.02",cobros,"bruto");f6Monto("0.00",cobros,"reversiones");f6Monto("200.02",cobros,"neto");
+        var saldos=r.get("saldosActuales");assertEquals(4,saldos.size());
+        f6Monto("50.00",saldos,"deudaTotal");f6Monto("100.01",saldos,"creditoDisponible");
+        assertEquals(2,saldos.get("guiasNoAnuladas").asLong());assertEquals(1,saldos.get("clientesConDeuda").asLong());
+        assertEquals(1,r.get("anulacionesPeriodo").size());assertEquals(0,r.get("anulacionesPeriodo").get("cantidad").asLong());
+        getF6Evento("CIFRAS_EXACTAS_APROBADAS");
+    }
+    void resumenF6DiagnosticoUnGet() throws Exception {
+        assertTrue(diagnosticoGetF6,"Activar explícitamente lionsun.f6.get.diagnostico");
+        assertInstanceOf(RelojGetF6.class,context.getBean(java.time.Clock.class));
+        var q=java.time.LocalDate.now(java.time.ZoneId.of("America/Lima"));var p=q.minusMonths(1).withDayOfMonth(1);
+        getF6Evento("ESCENARIO rango="+p+".."+q+" un_admin_un_cliente_dos_guias_un_pago");
+        var repo=(org.springframework.aop.framework.Advised)context.getBean(com.lionsun.operaciones.repository.ResumenAdministrativoRepository.class);
+        var servicio=(org.springframework.aop.framework.Advised)context.getBean(com.lionsun.operaciones.service.ResumenAdministrativoService.class);
+        var medirRepo=new org.springframework.aop.support.DefaultPointcutAdvisor((org.aopalliance.intercept.MethodInterceptor)inv->{
+            if(!inv.getMethod().getName().equals("consultar"))return inv.proceed();
+            medicionGetF6.llamadas.incrementAndGet();medicionGetF6.hiloRepository=Thread.currentThread();
+            medicionGetF6.repositoryInicio=System.nanoTime();
+            try{return inv.proceed();}finally{medicionGetF6.repositoryFin=System.nanoTime();}
+        });
+        var medirServicio=new org.springframework.aop.support.DefaultPointcutAdvisor((org.aopalliance.intercept.MethodInterceptor)inv->{
+            try{return inv.proceed();}finally{if(inv.getMethod().getName().equals("obtener"))medicionGetF6.servicioFin=System.nanoTime();}
+        });
+        var observador=java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r->{var t=new Thread(r,"f6-get-observador");t.setDaemon(true);return t;});
+        var consulta=java.util.concurrent.Executors.newSingleThreadExecutor(r->{var t=new Thread(r,"f6-get-dmv");t.setDaemon(true);return t;});
+        java.util.concurrent.ScheduledFuture<?> muestra=null;
+        repo.addAdvisor(0,medirRepo);servicio.addAdvisor(0,medirServicio);
+        try {
+            cierreF6Activo=true;
+            getF6Preparar("administrador",()->{try(var etapa=etapaPrueba("JDBC:admin-diagnostico-F6")) {
+                context.getBean(PrimerAdministradorService.class).crear("Administrador diagnóstico F6","admin.test",password);
+                habilitarSnapshotEfimero();}return null;});
+            getF6Preparar("primer-HTTP-20s",()->{getF6PrimerHttp();return null;});
+            var cmds=new ArrayList<ComandoC5>();
+            int c=getF6Preparar("cliente",()->json.readTree(c5Comando(cmds,"POST","/api/clientes","{\"nombre\":\"Diagnostico GET F6\"}","admin.test","f6-get-cliente",201).recibo()).get("cliente").get("id").asInt());
+            String g1="{\"clienteId\":"+c+",\"numeroGuia\":\"960201\",\"fechaEntrega\":\""+p+"\",\"cantidadDocenas\":2,\"importeTotal\":100.01}";
+            getF6Preparar("G1",()->c5Comando(cmds,"POST","/api/guias",g1,"admin.test","f6-get-g1",201));
+            var pago=getF6Preparar("pago-original",()->c5Comando(cmds,"POST","/api/cobranzas",fifo(c,"200.02").replace("2026-01-02",p.toString()),"admin.test","f6-get-pago",201));
+            var rp=json.readTree(pago.recibo());assertEquals(p.toString(),rp.get("fechaPago").asText());
+            cierreF6Fecha(rp,"fechaAplicacion",q);f6Monto("100.01",rp,"importeTotalAplicado");f6Monto("100.01",rp,"creditoGenerado");
+            getF6Preparar("G2",()->c5Comando(cmds,"POST","/api/guias",g1.replace("960201","960202").replace("100.01","50.00"),"admin.test","f6-get-g2",201));
+            guardaEsperas.exigirSinEsperas();assertEquals(q,java.time.LocalDate.now(java.time.ZoneId.of("America/Lima")));
+            assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+f6Ruta(p.toString(),q.toString())))
+                    .header("Authorization",basic("admin.test",password)).GET().build();
+            getF6Evento("HTTP_INICIO GET resumen rango="+p+".."+q);
+            medicionGetF6.httpActivo=true;
+            muestra=observador.schedule(()->getF6Observar(consulta),10,java.util.concurrent.TimeUnit.SECONDS);
+            HttpResponse<String> respuesta;
+            try(var etapa=etapaPrueba("HTTP:GET:F6-diagnostico-unico")) {
+                try {medicionGetF6.httpInicio=System.nanoTime();respuesta=client.send(request,HttpResponse.BodyHandlers.ofString());}
+                finally {medicionGetF6.httpFin=System.nanoTime();medicionGetF6.httpActivo=false;}
+            }
+            getF6Evento("HTTP_FIN status="+respuesta.statusCode()+" duracionNs="+(medicionGetF6.httpFin-medicionGetF6.httpInicio)
+                    +" incidencia="+guardaEsperas.primeraIncidencia());
+            // Se comprueban las cifras aunque el HTTP sea lento; la guarda sigue haciendo fallar la prueba.
+            assertAll("Respuesta y validez independientes",
+                    ()->getF6Verificar(respuesta,p,q),()->guardaEsperas.exigirSinEsperas(),
+                    ()->assertEquals(1,medicionGetF6.llamadas.get()),
+                    ()->assertTrue(medicionGetF6.validacionFin>=medicionGetF6.repositoryFin && medicionGetF6.repositoryFin>0),
+                    ()->assertEquals(q,java.time.LocalDate.now(java.time.ZoneId.of("America/Lima"))));
+        } finally {
+            medicionGetF6.httpActivo=false;if(muestra!=null)muestra.cancel(false);
+            cierreF6Activo=false;cierreF6CsrfInicial=null;cierreF6CookieInicial=null;
+            repo.removeAdvisor(medirRepo);servicio.removeAdvisor(medirServicio);
+            observador.shutdown();consulta.shutdown();
+            boolean observadorCerrado=observador.awaitTermination(4,java.util.concurrent.TimeUnit.SECONDS);
+            boolean consultaCerrada=consulta.awaitTermination(2,java.util.concurrent.TimeUnit.SECONDS);
+            if(!observadorCerrado)observador.shutdownNow();if(!consultaCerrada)consulta.shutdownNow();
+            var m=medicionGetF6;
+            getF6Evento("MEDICIONES_NS httpInicio="+m.httpInicio+" httpFin="+m.httpFin+" repositoryInicio="+m.repositoryInicio
+                    +" repositoryFin="+m.repositoryFin+" validacionFin="+m.validacionFin+" servicioFin="+m.servicioFin
+                    +" repositoryDuracion="+(m.repositoryFin==0?"NO_DISPONIBLE":m.repositoryFin-m.repositoryInicio)
+                    +" javaPosteriorDuracion="+(m.validacionFin==0?"NO_DISPONIBLE":m.validacionFin-m.repositoryFin));
+            getF6Evento("LIMPIEZA observadorCerrado="+observadorCerrado+" consultaCerrada="+consultaCerrada
+                    +" capturaRealizada="+m.captura.get()+" incidencia="+guardaEsperas.primeraIncidencia());
+            assertTrue(observadorCerrado && consultaCerrada,"Diagnóstico no terminó dentro de su presupuesto de limpieza");
+        }
     }
     private record ComandoC5(String metodo,String ruta,String body,String actor,String clave,String recibo,int status) {}
     private ComandoC5 c5Comando(List<ComandoC5> comandos,String metodo,String ruta,String body,String actor,String clave,int status) throws Exception {
