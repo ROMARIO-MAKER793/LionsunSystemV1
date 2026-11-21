@@ -41,6 +41,7 @@ public class ConfiguracionSeguridad {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/api/auth/me", "/api/auth/csrf").authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/admin/reportes/resumen").hasRole("ADMINISTRADOR")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/admin/reportes/cobranzas", "/api/admin/reportes/cobranzas/agrupaciones").hasRole("ADMINISTRADOR")
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/admin/reportes/ventas", "/api/admin/reportes/ventas/agrupaciones").hasRole("ADMINISTRADOR")
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/cobranzas/*").hasAnyRole("VENDEDOR", "ADMINISTRADOR")
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/guias", "/api/cobranzas").hasAnyRole("VENDEDOR", "ADMINISTRADOR")
