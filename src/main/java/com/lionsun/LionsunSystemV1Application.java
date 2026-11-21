@@ -18,6 +18,9 @@ import org.springframework.context.annotation.Import;
 @SpringBootApplication(scanBasePackages = "com.lionsun.identidad")
 @Import({ConfiguracionPersistencia.class, ConfiguracionSeguridad.class, ConfiguracionErroresValidacion.class,
         ConfiguracionReloj.class, EjecutorOperacion.class,
+        com.lionsun.operaciones.controller.ReporteVentasController.class,
+        com.lionsun.operaciones.service.impl.ReporteVentasServiceImpl.class,
+        com.lionsun.operaciones.repository.ReporteVentasRepository.class,
         com.lionsun.operaciones.controller.ResumenAdministrativoController.class,
         com.lionsun.operaciones.service.impl.ResumenAdministrativoServiceImpl.class,
         ClienteController.class, ManejadorErroresCliente.class, ClienteServiceImpl.class, ClienteMapper.class,
