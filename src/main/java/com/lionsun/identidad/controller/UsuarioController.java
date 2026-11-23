@@ -24,4 +24,8 @@ public class UsuarioController {
     public UsuarioResponse create(@RequestBody @Valid CrearVendedorRequest request) {
         return service.crearVendedor(request);
     }
+    @PostMapping("/api/admin/usuarios/lectores") @ResponseStatus(HttpStatus.CREATED)
+    public UsuarioResponse crearLector(@RequestBody @Valid CrearVendedorRequest request) {
+        return service.crearLector(request);
+    }
 }

@@ -16,7 +16,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.server.ResponseStatusException;
 
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('ADMINISTRADOR')")
+@PreAuthorize("hasAnyRole('ADMINISTRADOR','LECTOR')")
 public class ResumenAdministrativoServiceImpl implements ResumenAdministrativoService {
     private final ResumenAdministrativoRepository resumen;
     private final PlatformTransactionManager transacciones;

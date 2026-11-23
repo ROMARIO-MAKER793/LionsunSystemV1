@@ -106,6 +106,7 @@ public class ClienteServiceImpl implements ClienteService {
 
     @Transactional(readOnly = true)
     @Override
+    @PreAuthorize("hasAnyRole('VENDEDOR','ADMINISTRADOR','LECTOR')")
     public ClienteResponse obtener(Integer id) {
         return mapper.toResponse(customers.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cliente inexistente")));
@@ -113,6 +114,7 @@ public class ClienteServiceImpl implements ClienteService {
 
     @Transactional(readOnly = true)
     @Override
+    @PreAuthorize("hasAnyRole('VENDEDOR','ADMINISTRADOR','LECTOR')")
     public List<ClienteResponse> listar(int page, int size, String nombre, String dni) {
         if (page < 0 || size < 1 || size > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Paginacion invalida");

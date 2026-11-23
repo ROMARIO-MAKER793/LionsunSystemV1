@@ -19,7 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RequiredArgsConstructor
 @Transactional(readOnly=true)
-@PreAuthorize("hasAnyRole('VENDEDOR','ADMINISTRADOR')")
+@PreAuthorize("hasAnyRole('VENDEDOR','ADMINISTRADOR','LECTOR')")
 public class CreditoConsultaServiceImpl implements CreditoConsultaService {
     private final ClienteRepository clientes;
     private final PagoRepository pagos;

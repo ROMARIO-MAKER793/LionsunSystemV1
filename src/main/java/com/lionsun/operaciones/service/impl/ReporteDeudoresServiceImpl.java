@@ -16,7 +16,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.server.ResponseStatusException;
 
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('ADMINISTRADOR')")
+@PreAuthorize("hasAnyRole('ADMINISTRADOR','LECTOR')")
 public class ReporteDeudoresServiceImpl implements ReporteDeudoresService {
     private final ReporteDeudoresRepository reporte;
     private final PlatformTransactionManager transacciones;

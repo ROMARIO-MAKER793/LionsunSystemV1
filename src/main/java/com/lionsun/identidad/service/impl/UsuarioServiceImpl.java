@@ -32,13 +32,20 @@ public class UsuarioServiceImpl implements UsuarioService {
     }
     @Transactional @PreAuthorize("hasRole('ADMINISTRADOR')")
     public UsuarioResponse crearVendedor(CrearVendedorRequest request) {
+        return crear(request, RolUsuario.VENDEDOR);
+    }
+    @Transactional @PreAuthorize("hasRole('ADMINISTRADOR')")
+    public UsuarioResponse crearLector(CrearVendedorRequest request) {
+        return crear(request, RolUsuario.LECTOR);
+    }
+    private UsuarioResponse crear(CrearVendedorRequest request, RolUsuario rol) {
         validatePassword(request.password());
         String username = normalizeUsername(request.username());
         if (repository.existsByUsername(username))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El usuario ya existe");
         return mapper.toResponse(repository.saveAndFlush(Usuario.builder().nombre(request.nombre().trim())
                 .username(username).passwordHash(encoder.encode(request.password()))
-                .rol(RolUsuario.VENDEDOR).activo(true).build()));
+                .rol(rol).activo(true).build()));
     }
     @Transactional(readOnly = true) @PreAuthorize("hasRole('ADMINISTRADOR')")
     public List<UsuarioResponse> listar() { return repository.findAll().stream().map(mapper::toResponse).toList(); }

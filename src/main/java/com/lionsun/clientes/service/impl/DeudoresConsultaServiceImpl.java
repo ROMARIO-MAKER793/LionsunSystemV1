@@ -11,7 +11,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('VENDEDOR','ADMINISTRADOR')")
+@PreAuthorize("hasAnyRole('VENDEDOR','ADMINISTRADOR','LECTOR')")
 public class DeudoresConsultaServiceImpl implements DeudoresConsultaService {
  private final ClienteRepository clientes;
  private final PlatformTransactionManager transacciones;

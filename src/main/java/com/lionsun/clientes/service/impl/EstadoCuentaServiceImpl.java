@@ -17,7 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RequiredArgsConstructor
 @Transactional(readOnly=true)
-@PreAuthorize("hasAnyRole('VENDEDOR','ADMINISTRADOR')")
+@PreAuthorize("hasAnyRole('VENDEDOR','ADMINISTRADOR','LECTOR')")
 public class EstadoCuentaServiceImpl implements EstadoCuentaService {
     private final ClienteRepository clientes;
     private final VentaRepository ventas;

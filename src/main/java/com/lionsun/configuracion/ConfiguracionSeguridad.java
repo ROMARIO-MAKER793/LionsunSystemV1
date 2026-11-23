@@ -40,15 +40,22 @@ public class ConfiguracionSeguridad {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/api/auth/me", "/api/auth/csrf").authenticated()
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/admin/reportes/resumen").hasRole("ADMINISTRADOR")
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/admin/clientes/*/movimientos-guias").hasRole("ADMINISTRADOR")
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/admin/reportes/deudores", "/api/admin/reportes/deudores/*/guias").hasRole("ADMINISTRADOR")
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/admin/reportes/cobranzas", "/api/admin/reportes/cobranzas/agrupaciones").hasRole("ADMINISTRADOR")
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/admin/reportes/ventas", "/api/admin/reportes/ventas/agrupaciones").hasRole("ADMINISTRADOR")
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/cobranzas/*").hasAnyRole("VENDEDOR", "ADMINISTRADOR")
+                        // Lista de consultas comerciales; no concede gestión administrativa.
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/clientes", "/api/clientes/*", "/api/clientes/deudores",
+                                "/api/clientes/*/guias", "/api/clientes/*/estado-cuenta",
+                                "/api/clientes/*/cobranzas", "/api/cobranzas/*",
+                                "/api/clientes/*/credito", "/api/clientes/*/credito/movimientos",
+                                "/api/guias", "/api/guias/*")
+                            .hasAnyRole("VENDEDOR", "ADMINISTRADOR", "LECTOR")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/admin/reportes/resumen", "/api/admin/reportes/ventas",
+                                "/api/admin/reportes/ventas/agrupaciones", "/api/admin/reportes/cobranzas",
+                                "/api/admin/reportes/cobranzas/agrupaciones", "/api/admin/reportes/deudores",
+                                "/api/admin/reportes/deudores/*/guias", "/api/admin/clientes/*/movimientos-guias")
+                            .hasAnyRole("ADMINISTRADOR", "LECTOR")
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/guias", "/api/cobranzas").hasAnyRole("VENDEDOR", "ADMINISTRADOR")
                         .requestMatchers(org.springframework.http.HttpMethod.PATCH, "/api/guias/*", "/api/guias/*/importe").hasAnyRole("VENDEDOR", "ADMINISTRADOR")
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/guias", "/api/guias/*").hasAnyRole("VENDEDOR", "ADMINISTRADOR")
                         .requestMatchers("/api/clientes", "/api/clientes/**").hasAnyRole("VENDEDOR", "ADMINISTRADOR")
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/admin/pagos/*/reversion").hasRole("ADMINISTRADOR")
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/admin/guias/*/anulacion").hasRole("ADMINISTRADOR")

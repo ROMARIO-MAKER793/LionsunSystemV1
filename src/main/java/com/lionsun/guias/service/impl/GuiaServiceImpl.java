@@ -51,6 +51,7 @@ public class GuiaServiceImpl implements GuiaService {
 
  @Override
  @org.springframework.transaction.annotation.Transactional(readOnly=true)
+ @PreAuthorize("hasAnyRole('VENDEDOR','ADMINISTRADOR','LECTOR')")
  public GuiaResponse obtener(Integer id) {
   Integer clienteId=clienteDeGuia(id);
   bloquearCuentaLectura(clienteId);
@@ -61,6 +62,7 @@ public class GuiaServiceImpl implements GuiaService {
 
  @Override
  @org.springframework.transaction.annotation.Transactional(readOnly=true)
+ @PreAuthorize("hasAnyRole('VENDEDOR','ADMINISTRADOR','LECTOR')")
  public GuiaResponse buscarPorNumero(String numero) {
   if(numero==null || !numero.matches("[0-9]{6}"))
    throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
@@ -73,6 +75,7 @@ public class GuiaServiceImpl implements GuiaService {
 
  @Override
  @org.springframework.transaction.annotation.Transactional(readOnly=true)
+ @PreAuthorize("hasAnyRole('VENDEDOR','ADMINISTRADOR','LECTOR')")
  public PaginaGuiasResponse listarPorCliente(Integer clienteId,int page,int size) {
   if(page<0 || size<1 || size>100)
    throw new ResponseStatusException(HttpStatus.BAD_REQUEST);

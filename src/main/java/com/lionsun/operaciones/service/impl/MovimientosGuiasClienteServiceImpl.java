@@ -14,7 +14,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.server.ResponseStatusException;
 
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('ADMINISTRADOR')")
+@PreAuthorize("hasAnyRole('ADMINISTRADOR','LECTOR')")
 public class MovimientosGuiasClienteServiceImpl implements MovimientosGuiasClienteService {
     private final MovimientosGuiasClienteRepository movimientos;
     private final PlatformTransactionManager transacciones;

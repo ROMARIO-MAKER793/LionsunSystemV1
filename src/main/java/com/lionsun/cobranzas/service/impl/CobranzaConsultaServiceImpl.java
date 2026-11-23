@@ -12,7 +12,7 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 @RequiredArgsConstructor
 @Transactional(readOnly=true)
-@PreAuthorize("hasAnyRole('VENDEDOR','ADMINISTRADOR')")
+@PreAuthorize("hasAnyRole('VENDEDOR','ADMINISTRADOR','LECTOR')")
 public class CobranzaConsultaServiceImpl implements CobranzaConsultaService {
  private final CobranzaRepository cobranzas;
  private final PagoRepository pagos;
