@@ -31,3 +31,8 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# Entorno de desarrollo: secretos locales y configuraciones privadas.
+/.local/
+/dev/.env
+/dev/.env.local

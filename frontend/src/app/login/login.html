@@ -1,0 +1,24 @@
+<main class="acceso">
+  <section class="presentacion" aria-label="Lionsun Ventas y Cobranzas">
+    <div class="marca"><app-marca /><span>Lionsun</span></div>
+    <div class="presentacion-texto"><p class="etiqueta">GESTIÓN COMERCIAL</p><h1>Ventas y<br class="solo-escritorio"> Cobranzas</h1><div class="acento"></div></div>
+    <p class="pie-marca">Orden y claridad en cada operación.</p>
+  </section>
+  <section class="formulario" aria-labelledby="titulo-login">
+    <div class="contenido">
+      <p class="etiqueta">ACCESO AL SISTEMA</p><h2 id="titulo-login">Iniciar sesión</h2><p class="introduccion">Ingresa con tu cuenta de Lionsun.</p>
+      <form [formGroup]="form" (ngSubmit)="ingresar()" [attr.aria-busy]="cargando()" novalidate>
+        <label for="usuario">Usuario</label>
+        <input id="usuario" type="text" formControlName="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" [readOnly]="cargando()" [attr.aria-invalid]="form.controls.usuario.touched && form.controls.usuario.invalid" aria-describedby="error-usuario">
+        <div class="validacion" id="error-usuario">@if (form.controls.usuario.touched && form.controls.usuario.invalid) { Ingresa un usuario válido, sin espacios ni dos puntos. }</div>
+        <label for="password">Contraseña</label>
+        <div class="password"><input id="password" [type]="visible() ? 'text' : 'password'" formControlName="password" autocomplete="current-password" [readOnly]="cargando()" [attr.aria-invalid]="form.controls.password.touched && form.controls.password.invalid" aria-describedby="error-password"><button type="button" class="mostrar" (click)="visible.set(!visible())" [attr.aria-pressed]="visible()" aria-controls="password">{{ visible() ? 'Ocultar' : 'Mostrar' }}</button></div>
+        <div class="validacion" id="error-password">@if (form.controls.password.touched && form.controls.password.invalid) { Ingresa tu contraseña. }</div>
+        @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+        <button class="primario ingresar" type="submit" [disabled]="cargando()">@if (cargando()) { <span class="spinner" aria-hidden="true"></span> Ingresando… } @else { Ingresar }</button>
+        <span class="sr-only" role="status">{{ cargando() ? 'Comprobando acceso' : '' }}</span>
+      </form>
+      <p class="ayuda">Uso interno · Acceso autorizado</p>
+    </div>
+  </section>
+</main>
