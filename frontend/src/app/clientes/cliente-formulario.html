@@ -1,0 +1,55 @@
+@if (!permitido()) {
+  <p role="alert" class="error">No tienes permisos para gestionar clientes. Tu acceso permanece en modo consulta.</p>
+  <button type="button" (click)="cancelar()">Regresar al listado</button>
+} @else {
+  @if (cargando()) { <p role="status">Consultando datos del cliente…</p><button type="button" (click)="cancelar()">Cancelar</button> }
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (aviso()) { <p role="status">{{ aviso() }}</p> }
+  @if (!cargando() && (modo === 'crear' || base())) {
+    <form [formGroup]="form" (ngSubmit)="guardar()" novalidate>
+      <fieldset [disabled]="guardando() || bloqueado()">
+        @if (modo !== 'estado') {
+          <div class="campos">
+            <label for="cliente-nombre">Nombre o razón social <span>(obligatorio)</span></label>
+            <input id="cliente-nombre" formControlName="nombre" maxlength="100" autocomplete="organization" [attr.aria-invalid]="form.controls.nombre.touched && form.controls.nombre.invalid" aria-describedby="error-nombre">
+            <small id="error-nombre">@if (form.controls.nombre.touched && form.controls.nombre.invalid) { Ingresa un nombre de hasta 100 caracteres, distinto de espacios. }</small>
+            <label for="cliente-documento">Documento</label><input id="cliente-documento" formControlName="documento" maxlength="20" aria-describedby="error-documento">
+            <small id="error-documento">@if (form.controls.documento.touched && form.controls.documento.invalid) { Máximo 20 caracteres. } @else { Opcional, hasta 20 caracteres. Se conservan los ceros iniciales. }</small>
+            <label for="cliente-telefono">Teléfono</label><input id="cliente-telefono" type="tel" formControlName="telefono" maxlength="20" autocomplete="tel" aria-describedby="error-telefono">
+            <small id="error-telefono">@if (form.controls.telefono.touched && form.controls.telefono.invalid) { Máximo 20 caracteres. }</small>
+            <label for="cliente-direccion">Dirección</label><textarea id="cliente-direccion" formControlName="direccion" maxlength="150" rows="2" autocomplete="street-address" aria-describedby="error-direccion"></textarea>
+            <small id="error-direccion">@if (form.controls.direccion.touched && form.controls.direccion.invalid) { Máximo 150 caracteres. }</small>
+          </div>
+        } @else if (base(); as cliente) {
+          <p><strong>{{ cliente.nombre }}</strong> · {{ cliente.activo ? 'Activo' : 'Inactivo' }}</p>
+          <p>{{ cliente.activo ? 'Desactivar conserva al cliente y todo su historial. Las operaciones comerciales seguirán las restricciones vigentes.' : 'Reactivar habilita al cliente conforme a las reglas vigentes. No modifica su deuda ni su crédito.' }}</p>
+        }
+        @if (modo !== 'crear') {
+          <label for="cliente-motivo">Motivo <span>(obligatorio)</span></label>
+          <textarea id="cliente-motivo" formControlName="motivo" maxlength="1000" rows="3" aria-describedby="error-motivo"></textarea>
+          <small id="error-motivo">@if (form.controls.motivo.touched && form.controls.motivo.invalid) { Indica un motivo de hasta 1000 caracteres. }</small>
+        }
+        @if (modo === 'estado') {
+          <label class="confirmacion"><input type="checkbox" formControlName="confirmar">Confirmo {{ base()?.activo ? 'desactivar' : 'reactivar' }} a {{ base()?.nombre }}.</label>
+          @if (form.controls.confirmar.touched && form.controls.confirmar.invalid) { <p class="error">Confirma el cambio de estado antes de guardar.</p> }
+        }
+      </fieldset>
+      <div class="acciones">
+        <button class="primario" type="submit" [disabled]="guardando() || bloqueado() || (modo === 'editar' && !hayCambios())">{{ guardando() ? 'Guardando…' : 'Guardar' }}</button>
+        <button type="button" [disabled]="guardando()" (click)="cancelar()">Cancelar</button>
+      </div>
+    </form>
+  } @else if (!cargando()) {
+    <button type="button" (click)="cargar()">Reintentar lectura</button><button type="button" (click)="cancelar()">Cancelar</button>
+  }
+  @if (reintentable()) { <button type="button" (click)="guardar(true)" [disabled]="guardando() || cargando()">Reintentar el mismo envío</button> }
+  @if (bloqueado() && modo !== 'crear' && !guardando()) {
+    <button type="button" (click)="cargar(true)" [disabled]="cargando()">Consultar datos actuales</button>
+  }
+  @if (actuales(); as cliente) {
+    <aside class="comparacion"><strong>Datos actuales consultados</strong><p>{{ cliente.nombre }} · {{ cliente.documento || 'Sin documento' }}</p>
+      <p>{{ cliente.telefono || 'Sin teléfono' }} · {{ cliente.direccion || 'Sin dirección' }}</p><p>{{ cliente.activo ? 'Activo' : 'Inactivo' }}</p>
+      <button type="button" (click)="usarActuales()">Recargar formulario con estos datos</button>
+    </aside>
+  }
+}

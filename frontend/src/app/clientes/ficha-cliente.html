@@ -1,0 +1,146 @@
+<div class="acciones"><a routerLink="/app/clientes">← Regresar al listado</a>
+  <button type="button" (click)="actualizar()" [disabled]="!id() || !!aviso()">Actualizar ficha</button>
+</div>
+@if (confirmacion()) { <p role="status">{{ confirmacion() }}</p> }
+@if (aviso()) { <p role="alert" class="error">{{ aviso() }}</p> }
+@else {
+  <ng-container *ngTemplateOutlet="estado; context: { $implicit: datos(), seccion: 'datos', texto: 'datos del cliente' }" />
+  @if (datos().dato; as cliente) {
+    <div class="identidad"><strong>{{ cliente.nombre }}</strong><span>{{ cliente.documento || 'Sin documento' }}</span>
+      <span class="etiqueta">{{ cliente.activo ? 'Activo' : 'Inactivo' }}</span>
+    </div>
+    <div class="acciones">
+      @if (puedeEditar()) { <a [routerLink]="['/app/clientes', cliente.id, 'editar']">Editar datos</a> }
+      @if (puedeCambiarEstado()) { <a [routerLink]="['/app/clientes', cliente.id, 'estado']">{{ cliente.activo ? 'Desactivar cliente' : 'Reactivar cliente' }}</a> }
+    </div>
+  }
+  <ng-container *ngTemplateOutlet="estado; context: { $implicit: cuenta(), seccion: 'cuenta', texto: 'resumen de cuenta' }" />
+  @if (cuenta().dato; as resumen) {
+    <div class="resumen" aria-label="Resumen financiero del cliente">
+      <article><span>Deuda actual</span><strong>{{ resumen.deudaPendienteTotal | currency:'PEN':'S/ ':'1.2-2' }}</strong></article>
+      <article><span>Crédito disponible</span><strong>{{ resumen.creditoDisponible | currency:'PEN':'S/ ':'1.2-2' }}</strong></article>
+      <article><span>Guías pendientes</span><strong>{{ resumen.cantidadGuiasPendientes }}</strong></article>
+      <article><span>Último pago vigente</span>@if (resumen.ultimoPago; as pago) {
+        <strong>{{ pago.monto | currency:'PEN':'S/ ':'1.2-2' }}</strong>
+        <small>{{ pago.fechaPago | date:'dd/MM/yyyy':'UTC' }} · {{ metodos[pago.metodoPago] || pago.metodoPago }}</small>
+      } @else { <strong class="sin-pago">Sin pagos vigentes</strong> }</article>
+    </div>
+  }
+  <div class="pestanas" role="tablist" aria-label="Información del cliente">
+    @for (tab of pestanas; track tab.id; let i = $index) {
+      <button type="button" role="tab" [id]="'tab-'+tab.id" aria-controls="panel-ficha"
+        [attr.aria-selected]="pestana() === tab.id" [tabIndex]="pestana() === tab.id ? 0 : -1"
+        (click)="seleccionar(tab.id)" (keydown)="teclado($event, i)">{{ tab.texto }}</button>
+    }
+  </div>
+  <section id="panel-ficha" role="tabpanel" [attr.aria-labelledby]="'tab-'+pestana()" tabindex="0">
+    @switch (pestana()) {
+      @case ('guias') {
+        <ng-container *ngTemplateOutlet="estado; context: { $implicit: guias(), seccion: 'guias', texto: 'guías' }" />
+        @if (guias().dato; as paginaGuias) {
+          @if (!paginaGuias.content.length) { <p role="status">No hay guías en esta página.</p> }
+          @else {
+            <div class="tabla" tabindex="0" role="region" aria-label="Guías del cliente"><table>
+              <thead><tr><th>Número</th><th>Entrega</th><th>Importe vigente</th><th>Saldo pendiente</th><th>Estado</th></tr></thead>
+              <tbody>@for (guia of paginaGuias.content; track guia.id) {
+                <tr><td><a [routerLink]="['/app/guias', guia.id]">{{ guia.numeroGuia }}</a></td><td>{{ guia.fechaEntrega | date:'dd/MM/yyyy':'UTC' }}</td>
+                  <td>{{ guia.importeVigente | currency:'PEN':'S/ ':'1.2-2' }}</td><td>{{ guia.saldoPendiente | currency:'PEN':'S/ ':'1.2-2' }}</td><td>{{ guia.estado }}</td></tr>
+              }</tbody></table></div>
+          }
+          <ng-container *ngTemplateOutlet="paginador; context: { $implicit: paginaGuias, seccion: 'guias' }" />
+          <p class="ayuda">El total aplicado por guía no está disponible en esta consulta.</p>
+        }
+        @if (cuenta().dato; as resumen) {
+          <p class="ayuda">Cuenta completa: importe vigente {{ resumen.importeVigenteTotal | currency:'PEN':'S/ ':'1.2-2' }} · Total aplicado a guías {{ resumen.totalAplicado | currency:'PEN':'S/ ':'1.2-2' }}.</p>
+        }
+      }
+      @case ('pagos') {
+        <p class="ayuda">Cada pago representa un ingreso de origen. Sus aplicaciones distribuyen ese dinero; no son ingresos adicionales. Los pagos revertidos se identifican por separado.</p>
+        <ng-container *ngTemplateOutlet="estado; context: { $implicit: pagos(), seccion: 'pagos', texto: 'pagos' }" />
+        @if (pagos().dato; as paginaPagos) {
+          @if (!paginaPagos.content.length) { <p role="status">No hay pagos en esta página.</p> }
+          @for (cobranza of paginaPagos.content; track cobranza.cobranzaId) {
+            <article class="pago"><div class="cabecera-pago"><strong>{{ cobranza.pago.codigoPago }}</strong>
+              <span>{{ cobranza.pago.fechaPago | date:'dd/MM/yyyy':'UTC' }} · {{ metodos[cobranza.pago.metodoPago] || cobranza.pago.metodoPago }}</span>
+              <strong>{{ cobranza.pago.monto | currency:'PEN':'S/ ':'1.2-2' }}</strong><span class="etiqueta">{{ cobranza.pago.estado }}</span>
+            </div><p class="ayuda">Responsable: {{ cobranza.responsable.nombre }} · Cobranza {{ cobranza.cobranzaId }}</p>
+            @if (cobranza.pago.reversion; as reversion) {
+              <p class="reversion">Revertido el {{ reversion.fechaEfectiva | date:'dd/MM/yyyy':'UTC' }} por {{ reversion.actorNombre }}. {{ reversion.motivo }}</p>
+            }
+            @if (!cobranza.pago.aplicaciones.length) { <p>Sin aplicaciones a guías.</p> }
+            @else {
+              <details><summary>Aplicaciones a guías ({{ cobranza.pago.aplicaciones.length }})</summary>
+                <div class="tabla" tabindex="0" role="region" aria-label="Aplicaciones del pago"><table><thead><tr><th>Guía</th><th>Fecha</th><th>Origen</th><th>Importe original</th><th>Aplicado neto</th></tr></thead>
+                  <tbody>@for (aplicacion of cobranza.pago.aplicaciones; track aplicacion.aplicacionId) {
+                    <tr><td>{{ aplicacion.numeroGuia }}</td><td>{{ aplicacion.fechaAplicacion | date:'dd/MM/yyyy':'UTC' }}</td>
+                      <td>{{ aplicacion.origen === 'INICIAL' ? 'Inicial' : 'Posterior' }} · {{ aplicacion.tipoOperacion }}</td>
+                      <td>{{ aplicacion.importeAplicado | currency:'PEN':'S/ ':'1.2-2' }}</td><td>{{ aplicacion.importeNeto | currency:'PEN':'S/ ':'1.2-2' }}
+                        @for (compensacion of aplicacion.compensaciones; track compensacion.compensacionId) {
+                          <small>Compensación {{ compensacion.fechaEfectiva | date:'dd/MM/yyyy':'UTC' }}: {{ compensacion.importe | currency:'PEN':'S/ ':'1.2-2' }}</small>
+                        }
+                      </td></tr>
+                  }</tbody></table></div>
+              </details>
+            }
+            </article>
+          }
+          <ng-container *ngTemplateOutlet="paginador; context: { $implicit: paginaPagos, seccion: 'pagos' }" />
+        }
+      }
+      @case ('credito') {
+        <p class="ayuda">El crédito no se aplica automáticamente ni se descuenta de la deuda mostrada.</p>
+        <h2>Pagos con crédito disponible</h2>
+        <ng-container *ngTemplateOutlet="estado; context: { $implicit: credito(), seccion: 'credito', texto: 'fuentes de crédito' }" />
+        @if (credito().dato; as fuentes) {
+          <p>Total disponible: <strong>{{ fuentes.creditoDisponibleTotal | currency:'PEN':'S/ ':'1.2-2' }}</strong></p>
+          @if (!fuentes.content.length) { <p role="status">No hay pagos con crédito disponible en esta página.</p> }
+          @else {
+            <div class="tabla" tabindex="0" role="region" aria-label="Fuentes de crédito"><table><thead><tr><th>Pago</th><th>Fecha</th><th>Importe original</th><th>Aplicado neto</th><th>Disponible</th></tr></thead>
+              <tbody>@for (fuente of fuentes.content; track fuente.pagoId) {
+                <tr><td>{{ fuente.codigoPago }}</td><td>{{ fuente.fechaPago | date:'dd/MM/yyyy':'UTC' }}</td><td>{{ fuente.montoOriginal | currency:'PEN':'S/ ':'1.2-2' }}</td>
+                  <td>{{ fuente.aplicadoNeto | currency:'PEN':'S/ ':'1.2-2' }}</td><td>{{ fuente.disponible | currency:'PEN':'S/ ':'1.2-2' }}</td></tr>
+              }</tbody></table></div>
+          }
+          <ng-container *ngTemplateOutlet="paginador; context: { $implicit: fuentes, seccion: 'credito' }" />
+        }
+        <h2>Historial asociado al crédito</h2>
+        <p class="ayuda">Son eventos originales de pagos y aplicaciones, no variaciones del saldo de crédito. No deben sumarse entre sí.</p>
+        <ng-container *ngTemplateOutlet="estado; context: { $implicit: movimientos(), seccion: 'movimientos', texto: 'movimientos de crédito' }" />
+        @if (movimientos().dato; as historial) {
+          @if (!historial.content.length) { <p role="status">No hay movimientos en esta página.</p> }
+          @else {
+            <div class="tabla" tabindex="0" role="region" aria-label="Movimientos de crédito"><table><thead><tr><th>Fecha</th><th>Evento</th><th>Pago</th><th>Guía (ID)</th><th>Importe del evento</th></tr></thead>
+              <tbody>@for (movimiento of historial.content; track movimiento.tipo + ':' + movimiento.referenciaId) {
+                <tr><td>{{ movimiento.fechaEfectiva | date:'dd/MM/yyyy':'UTC' }}</td><td>{{ eventos[movimiento.tipo] || movimiento.tipo }}<small>{{ movimiento.tipoOperacion }}</small></td>
+                  <td>{{ movimiento.codigoPago }}</td><td>{{ movimiento.guiaId ?? '—' }}</td><td>{{ movimiento.importe | currency:'PEN':'S/ ':'1.2-2' }}</td></tr>
+              }</tbody></table></div>
+          }
+          <ng-container *ngTemplateOutlet="paginador; context: { $implicit: historial, seccion: 'movimientos' }" />
+        }
+      }
+      @case ('datos') {
+        @if (datos().dato; as cliente) {
+          <dl class="datos"><dt>Nombre</dt><dd>{{ cliente.nombre }}</dd><dt>Documento</dt><dd>{{ cliente.documento || 'No registrado' }}</dd>
+            <dt>Teléfono</dt><dd>{{ cliente.telefono || 'No registrado' }}</dd><dt>Dirección</dt><dd>{{ cliente.direccion || 'No registrada' }}</dd>
+            <dt>Estado</dt><dd>{{ cliente.activo ? 'Activo' : 'Inactivo' }}</dd>
+            <dt>Registro</dt><dd>{{ cliente.creadoEn | date:'dd/MM/yyyy HH:mm':'-0500' }}</dd>
+            <dt>Última actualización</dt><dd>{{ cliente.actualizadoEn ? (cliente.actualizadoEn | date:'dd/MM/yyyy HH:mm':'-0500') : 'Sin actualizaciones' }}</dd>
+          </dl>
+        }
+      }
+    }
+  </section>
+}
+<ng-template #estado let-valor let-seccion="seccion" let-texto="texto">
+  @if (valor.cargando) { <p role="status">Cargando {{ texto }}…</p> }
+  @else if (valor.error) { <div class="error" role="alert">{{ valor.error }}
+    @if (valor.codigo !== 401 && valor.codigo !== 403 && valor.codigo !== 404) {
+      <button type="button" (click)="cargar(seccion, true)">Reintentar {{ texto }}</button>
+    }
+  </div> }
+</ng-template>
+<ng-template #paginador let-valor let-seccion="seccion">
+  <div class="paginacion"><button type="button" (click)="pagina(seccion, -1)" [disabled]="valor.page === 0">Anterior</button>
+    <span>Página {{ valor.page + 1 }}</span><button type="button" (click)="pagina(seccion, 1)" [disabled]="!valor.hasNext">Siguiente</button>
+  </div>
+</ng-template>

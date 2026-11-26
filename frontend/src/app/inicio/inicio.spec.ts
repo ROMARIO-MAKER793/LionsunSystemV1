@@ -77,7 +77,7 @@ describe('Inicio integrado con autenticación real y HTTP simulado', () => {
     entrar('VENDEDOR'); const harness = await RouterTestingHarness.create('/app');
     expect(harness.routeNativeElement?.textContent).toContain('Tu espacio de trabajo');
     expect(harness.routeNativeElement?.textContent).not.toContain('Reportes');
-    expect(harness.routeNativeElement?.querySelectorAll('nav button[disabled]').length).toBe(3);
+    expect(harness.routeNativeElement?.querySelectorAll('nav button[disabled]').length).toBe(1);
     let codigo = 0;
     TestBed.inject(InicioService).resumen(resumen.periodo).subscribe({ error: e => codigo = e.status });
     expect(codigo).toBe(403);
@@ -166,7 +166,7 @@ describe('Inicio integrado con autenticación real y HTTP simulado', () => {
     expect(anteriores.every(r => r.cancelled)).toBe(true);
     fixture.detectChanges(); expect(fixture.nativeElement.querySelector('.tarjetas')).toBeNull();
   });
-  it('LECTOR solo ve Inicio y Reportes pendiente en la navegación', async () => {
+  it('LECTOR ve Inicio, Clientes, Guías y Reportes pendiente en la navegación', async () => {
     entrar('LECTOR'); const harness = await RouterTestingHarness.create('/app'); responder(); harness.detectChanges();
     expect(harness.routeNativeElement?.querySelectorAll('nav button[disabled]').length).toBe(1);
     expect(harness.routeNativeElement?.querySelector('nav')?.textContent).toContain('Reportes');

@@ -44,4 +44,13 @@ describe('Layout y panel móvil', () => {
     expect(fixture.componentInstance.menuAbierto()).toBe(false);
     expect(fixture.nativeElement.querySelector('dialog nav')).toBeNull();
   });
+  it('ignora un cierre atrasado si el panel ya se abrió nuevamente', () => {
+    const fixture = TestBed.createComponent(Layout); fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const boton = host.querySelector<HTMLButtonElement>('.menu')!;
+    const panel = host.querySelector<HTMLDialogElement>('dialog')!;
+    boton.click(); panel.close(); boton.click(); panel.dispatchEvent(new Event('close')); fixture.detectChanges();
+    expect(panel.open).toBe(true); expect(fixture.componentInstance.menuAbierto()).toBe(true);
+    expect(host.querySelector('dialog nav a')).not.toBeNull(); expect(boton.getAttribute('aria-expanded')).toBe('true');
+  });
 });

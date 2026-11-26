@@ -3,7 +3,9 @@ import { provideHttpClient, withInterceptors, withNoXsrfProtection } from '@angu
 import { provideRouter } from '@angular/router';
 import { routes } from './app.routes';
 import { autenticacionInterceptor } from './auth/autenticacion.interceptor';
+import { clientesCsrfInterceptor } from './clientes/clientes-csrf.interceptor';
+import { guiasCsrfInterceptor } from './guias/guias-csrf.interceptor';
 
 export const appConfig: ApplicationConfig = {
-  providers: [provideRouter(routes), provideHttpClient(withNoXsrfProtection(), withInterceptors([autenticacionInterceptor]))],
+  providers: [provideRouter(routes), provideHttpClient(withNoXsrfProtection(), withInterceptors([autenticacionInterceptor, clientesCsrfInterceptor, guiasCsrfInterceptor]))],
 };

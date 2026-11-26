@@ -1,17 +1,24 @@
 import { Component, ElementRef, ViewChild, inject, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { Router, RouterLink, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AutenticacionService } from '../auth/autenticacion.service';
 import { Marca } from '../shared/marca';
-import { finalize } from 'rxjs';
+import { filter, finalize, map, startWith } from 'rxjs';
+import { toSignal } from '@angular/core/rxjs-interop';
 
 @Component({
-  selector: 'app-layout', imports: [RouterLink, RouterOutlet, Marca, NgTemplateOutlet],
+  selector: 'app-layout', imports: [RouterLink, RouterLinkActive, RouterOutlet, Marca, NgTemplateOutlet],
   templateUrl: './layout.html', styleUrl: './layout.css',
 })
 export class Layout {
   readonly auth = inject(AutenticacionService);
   private readonly router = inject(Router);
+  readonly titulo = toSignal(this.router.events.pipe(filter(e => e instanceof NavigationEnd),
+    map(() => this.router.url === '/app/guias/nueva' ? 'Nueva guía' : this.router.url.startsWith('/app/guias/') ? 'Detalle de guía' : this.router.url.startsWith('/app/guias') ? 'Guías' : this.router.url === '/app/clientes/nuevo' ? 'Nuevo cliente' :
+      /^\/app\/clientes\/\d+\/editar$/.test(this.router.url) ? 'Editar cliente' :
+      /^\/app\/clientes\/\d+\/estado$/.test(this.router.url) ? 'Estado del cliente' :
+      this.router.url.startsWith('/app/clientes/') ? 'Ficha de cliente' :
+      this.router.url.startsWith('/app/clientes') ? 'Clientes' : 'Inicio'), startWith('Inicio')));
   readonly menuAbierto = signal(false);
   readonly saliendo = signal(false);
   readonly errorSalida = signal('');
@@ -19,7 +26,11 @@ export class Layout {
   @ViewChild('abrir', { static: true }) private abrir!: ElementRef<HTMLButtonElement>;
   abrirMenu(): void { this.panel.nativeElement.showModal(); this.menuAbierto.set(true); }
   cerrarMenu(): void { this.panel.nativeElement.close(); }
-  alCerrarMenu(): void { this.menuAbierto.set(false); this.abrir.nativeElement.focus(); }
+  alCerrarMenu(): void {
+    // El evento nativo close puede llegar después de que el usuario haya vuelto a abrir el panel.
+    if (this.panel.nativeElement.open) return;
+    this.menuAbierto.set(false); this.abrir.nativeElement.focus();
+  }
   salir(): void {
     if (this.saliendo()) return;
     this.saliendo.set(true); this.errorSalida.set('');

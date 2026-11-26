@@ -1,0 +1,91 @@
+<div class="acciones"><a routerLink="/app/guias">← Regresar a Guías</a><button type="button" (click)="actualizar()" [disabled]="!id() || !!aviso() || guia().cargando">Actualizar ficha</button></div>
+@if (confirmacion()) { <p role="status">{{ confirmacion() }}</p> }
+@if (aviso()) { <p class="error" role="alert">{{ aviso() }}</p> }
+@else {
+  <ng-container *ngTemplateOutlet="estado; context: { $implicit: guia(), seccion: 'guia', texto: 'guía' }" />
+  @if (guia().dato; as g) {
+    <div class="identidad"><strong>Guía {{ g.numeroGuia }}</strong><span class="etiqueta">{{ g.estado === 'ANULADA' ? 'Anulada' : 'Vigente' }}</span>
+      <span>Entrega: {{ g.fechaEntrega | date:'dd/MM/yyyy' }}</span>
+      <a [routerLink]="['/app/clientes', g.clienteId]">{{ cliente().dato?.nombre || ('Cliente ID ' + g.clienteId) }}</a>
+    </div>
+    <ng-container *ngTemplateOutlet="estado; context: { $implicit: cliente(), seccion: 'cliente', texto: 'nombre del cliente' }" />
+    @if (g.fechaAnulacion) { <p>Anulación efectiva: {{ g.fechaAnulacion | date:'dd/MM/yyyy' }} · Operación {{ g.operacionAnulacionId }}</p> }
+    <div class="resumen" aria-label="Resumen de la guía">
+      <article><span>Importe vigente de la guía</span><strong>{{ g.importeVigente | currency:'PEN':'S/ ':'1.2-2' }}</strong></article>
+      <article><span>Saldo pendiente de la guía</span><strong>{{ g.saldoPendiente | currency:'PEN':'S/ ':'1.2-2' }}</strong></article>
+      <article><span>Crédito disponible del cliente</span>
+        <ng-container *ngTemplateOutlet="estado; context: { $implicit: credito(), seccion: 'credito', texto: 'crédito del cliente' }" />
+        @if (credito().dato; as c) { <strong>{{ c.creditoDisponibleTotal | currency:'PEN':'S/ ':'1.2-2' }}</strong> }
+        <small>Es del cliente, no una aplicación a esta guía. No se descuenta automáticamente del saldo.</small>
+      </article>
+    </div>
+    <details class="datos"><summary>Datos de registro</summary><dl>
+      <dt>Importe inicial</dt><dd>{{ g.importeInicial | currency:'PEN':'S/ ':'1.2-2' }}</dd>
+      <dt>Origen</dt><dd>{{ g.origen }}</dd><dt>Docenas</dt><dd>{{ g.cantidadDocenas ?? 'No informadas' }}</dd>
+      <dt>Vendedor (ID)</dt><dd>{{ g.vendedorId ?? 'No informado' }}</dd><dt>Observaciones</dt><dd>{{ g.observaciones || 'Sin observaciones' }}</dd>
+    </dl></details>
+    <section aria-labelledby="titulo-aplicaciones"><h2 id="titulo-aplicaciones">Aplicaciones y cobranzas</h2>
+      <p class="ayuda">Las aplicaciones distribuyen dinero recibido; no son ingresos nuevos. Aquí se muestran únicamente las vinculadas a esta guía en cada página de cobranzas del cliente.</p>
+      <p class="ayuda">No se muestra un total aplicado consolidado de la guía. Los importes original y neto de cada aplicación se consultan por separado.</p>
+      <ng-container *ngTemplateOutlet="estado; context: { $implicit: aplicaciones(), seccion: 'aplicaciones', texto: 'aplicaciones' }" />
+      @if (aplicaciones().dato; as lista) {
+        @if (!lista.contenido.length) { <p role="status">No se encontraron aplicaciones a esta guía en esta página de cobranzas.</p> }
+        @for (fila of lista.contenido; track fila.cobranza.cobranzaId) {
+          <article class="cobranza"><div class="cabecera"><strong>Cobranza {{ fila.cobranza.cobranzaId }} · {{ fila.cobranza.pago.codigoPago }}</strong>
+            <span class="etiqueta">{{ fila.cobranza.pago.estado === 'REVERTIDO' ? 'Pago revertido' : 'Pago vigente' }}</span>
+          </div>
+          <p>Importe original del pago: <strong>{{ fila.cobranza.pago.monto | currency:'PEN':'S/ ':'1.2-2' }}</strong> · {{ metodos[fila.cobranza.pago.metodoPago] || fila.cobranza.pago.metodoPago }}</p>
+          <p class="ayuda">Pago del {{ fila.cobranza.pago.fechaPago | date:'dd/MM/yyyy' }} · Registrado {{ fila.cobranza.registradoEn | date:'dd/MM/yyyy HH:mm':'-0500' }} (Lima). Responsable de la cobranza: {{ fila.cobranza.responsable.nombre }}.</p>
+          @if (fila.cobranza.pago.reversion; as r) {
+            <p class="reversion">Reversión del pago: efectiva {{ r.fechaEfectiva | date:'dd/MM/yyyy' }}. Responsable: {{ r.actorNombre }}. {{ r.motivo }}
+              @if (r.registradoEn) { <small>Registrada {{ r.registradoEn | date:'dd/MM/yyyy HH:mm':'-0500' }} (Lima).</small> }
+            </p>
+          }
+          <div class="tabla" tabindex="0" role="region" aria-label="Aplicaciones a esta guía"><table><thead><tr><th scope="col">Fecha efectiva</th><th scope="col">Aplicación original</th><th scope="col">Aplicado neto informado</th><th scope="col">Origen</th></tr></thead>
+            <tbody>@for (a of fila.aplicaciones; track a.aplicacionId) {
+              <tr><td>{{ a.fechaAplicacion | date:'dd/MM/yyyy' }}
+                @if (a.registradoEn) { <small>Registro: {{ a.registradoEn | date:'dd/MM/yyyy HH:mm':'-0500' }} (Lima)</small> }
+              </td><td>{{ a.importeAplicado | currency:'PEN':'S/ ':'1.2-2' }}</td><td>{{ a.importeNeto | currency:'PEN':'S/ ':'1.2-2' }}</td>
+                <td>{{ a.origen === 'INICIAL' ? 'Inicial' : 'Posterior' }} · Operación {{ a.operacionId }}
+                  @if (a.actorId) { <small>Actor de la aplicación (ID): {{ a.actorId }}</small> }
+                </td></tr>
+              @for (c of a.compensaciones; track c.compensacionId) {
+                <tr class="compensacion"><td colspan="4">Compensación de esta aplicación: {{ c.importe | currency:'PEN':'S/ ':'1.2-2' }} · Efectiva {{ c.fechaEfectiva | date:'dd/MM/yyyy' }}.
+                  @if (c.registradoEn) { <span>Registrada {{ c.registradoEn | date:'dd/MM/yyyy HH:mm':'-0500' }} (Lima).</span> }
+                </td></tr>
+              }
+            }</tbody></table></div>
+          </article>
+        }
+        <div class="paginacion" aria-label="Páginas de cobranzas del cliente"><button type="button" (click)="pagina('aplicaciones', -1)" [disabled]="lista.page === 0">Anterior</button>
+          <span>Página {{ lista.page + 1 }} de cobranzas del cliente</span><button type="button" (click)="pagina('aplicaciones', 1)" [disabled]="!lista.hasNext">Siguiente</button></div>
+      }
+    </section>
+    <section aria-labelledby="titulo-historial"><h2 id="titulo-historial">Ajustes de la guía</h2>
+      @if (!puedeVerHistorial()) { <p>Tu perfil permite consultar la guía y sus aplicaciones, pero no el historial de ajustes.</p> }
+      @else {
+        <p class="ayuda">Incluye registro inicial, ajustes de importe y anulaciones disponibles. No incluye correcciones de datos generales ni la auditoría completa de cambios.</p>
+        <ng-container *ngTemplateOutlet="estado; context: { $implicit: historial(), seccion: 'historial', texto: 'ajustes' }" />
+        @if (historial().dato; as h) {
+          @if (!h.movimientos.contenido.length) { <p role="status">No hay ajustes disponibles en esta página.</p> }
+          @else {
+            <div class="tabla" tabindex="0" role="region" aria-label="Historial de ajustes"><table><thead><tr><th scope="col">Evento</th><th scope="col">Fecha efectiva</th><th scope="col">Fecha de registro (Lima)</th><th scope="col">Variación de obligación</th><th scope="col">Responsable y motivo</th></tr></thead>
+              <tbody>@for (m of h.movimientos.contenido; track m.ajusteId) {
+                <tr><td>{{ tipos[m.tipo] || m.tipo }}<small>Operación {{ m.operacionId }}</small></td><td>{{ m.fechaEfectiva | date:'dd/MM/yyyy' }}</td>
+                  <td>{{ m.registradoEn | date:'dd/MM/yyyy HH:mm':'-0500' }}</td><td>{{ m.variacionObligacion | currency:'PEN':'S/ ':'1.2-2' }}</td>
+                  <td>{{ m.actor.nombre }}<small>{{ m.motivo || 'Sin motivo adicional' }}</small></td></tr>
+              }</tbody></table></div>
+          }
+          <div class="paginacion" aria-label="Páginas de ajustes"><button type="button" (click)="pagina('historial', -1)" [disabled]="h.movimientos.page === 0">Anterior</button>
+            <span>Página {{ h.movimientos.page + 1 }} · {{ h.movimientos.totalElementos }} ajustes</span><button type="button" (click)="pagina('historial', 1)" [disabled]="!h.movimientos.hasNext">Siguiente</button></div>
+        }
+      }
+    </section>
+  }
+}
+<ng-template #estado let-valor let-seccion="seccion" let-texto="texto">
+  @if (valor.cargando) { <p role="status">Consultando {{ texto }}…</p> }
+  @else if (valor.error) { <div class="error" role="alert">{{ valor.error }}
+    @if (valor.codigo !== 401 && valor.codigo !== 403 && valor.codigo !== 404) { <button type="button" (click)="cargar(seccion)">Reintentar {{ texto }}</button> }
+  </div> }
+</ng-template>
