@@ -15,6 +15,27 @@ function Comprobar-Git {
     $rama = & git -C $raiz branch --show-current
     if ($LASTEXITCODE -ne 0 -or $rama -ne 'feature/frontend-angular') { throw 'Se requiere feature/frontend-angular.' }
 }
+function Backend-YaActivo {
+    $escuchasBackend = @(Get-NetTCPConnection -State Listen -LocalPort 8484 -ErrorAction SilentlyContinue)
+    if (!$escuchasBackend.Count) { return $false }
+    $procesosBackend = @($escuchasBackend | Select-Object -ExpandProperty OwningProcess -Unique)
+    if ($procesosBackend.Count -eq 1) {
+        $procesoBackend = Get-CimInstance Win32_Process -Filter "ProcessId=$($procesosBackend[0])"
+        $esProyectoBackend = $procesoBackend.CommandLine -match [regex]::Escape($raiz)
+        # Maven puede pasar el classpath mediante @argfile en el directorio temporal.
+        if (!$esProyectoBackend -and $procesoBackend.Name -eq 'java.exe' -and $procesoBackend.ParentProcessId) {
+            $padreBackend = Get-CimInstance Win32_Process -Filter "ProcessId=$($procesoBackend.ParentProcessId)"
+            $esProyectoBackend = $padreBackend.Name -eq 'java.exe' -and
+                $padreBackend.CommandLine -match [regex]::Escape($raiz) -and
+                $padreBackend.CommandLine -match 'spring-boot:run'
+        }
+        if ($procesoBackend.Name -eq 'java.exe' -and $esProyectoBackend) {
+            Write-Host 'Spring Boot del proyecto ya esta activo en 8484. No se inicia otra instancia.'
+            return $true
+        }
+    }
+    throw 'El puerto 8484 esta ocupado por un proceso no verificado. No se inicia Spring Boot ni se detiene el proceso existente.'
+}
 function Cargar-Secreto {
     if (!(Test-Path -LiteralPath $secreto)) { throw 'Falta la clave SQL local. Ejecuta: .\dev\local.ps1 configurar' }
     $credencial = Import-Clixml -LiteralPath $secreto
@@ -73,6 +94,7 @@ function Configurar-Backend {
     $env:LIONSUN_DB_PASSWORD = $env:LIONSUN_SQL_PASSWORD
     $env:LIONSUN_PORT = '8484'
     $env:SERVER_ADDRESS = '127.0.0.1'
+    $env:LIONSUN_COOKIE_SECURE = 'false' # Exclusivamente HTTP local en loopback.
     $env:LIONSUN_FLYWAY_ENABLED = 'false'
 }
 function Ejecutar-Aplicacion([string]$Argumentos) {
@@ -84,6 +106,7 @@ function Ejecutar-Aplicacion([string]$Argumentos) {
 }
 
 Comprobar-Git
+if ($Accion -eq 'backend' -and (Backend-YaActivo)) { return }
 if ($Accion -eq 'configurar') {
     if (Test-Path -LiteralPath $secreto) { throw 'Ya hay credencial local. No se sobrescribe ni se rota la clave del volumen.' }
     $clave = Read-Host 'Nueva clave SA de desarrollo (12+ caracteres, mayuscula, minuscula, numero y simbolo)' -AsSecureString

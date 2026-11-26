@@ -4,6 +4,7 @@ param(
     [switch]$ViaFrontend
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'sesion-api.ps1')
 $origen = if ($ViaFrontend) { 'http://localhost:4200' } else { 'http://localhost:8484' }
 $credencial = Get-Credential -Message 'Cuenta Lionsun DE DESARROLLO (administrador para crear usuarios)'
 if (!$credencial) { throw 'No se proporcionaron credenciales.' }
@@ -12,24 +13,24 @@ $csrf = $null
 $body = $null
 $password = $null
 try {
-    $texto = '{0}:{1}' -f $credencial.UserName,$credencial.GetNetworkCredential().Password
-    $headers = @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($texto)); 'X-Requested-With' = 'XMLHttpRequest' }
-    $texto = $null
-    $me = Invoke-RestMethod "$origen/api/auth/me" -Headers $headers -SessionVariable sesion -TimeoutSec 20
+    $headers = @{ 'X-Requested-With' = 'XMLHttpRequest' }
+    $sesion = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $csrf = Iniciar-SesionApi $origen $sesion $credencial 20
+    $credencial = $null
+    $me = Invoke-RestMethod "$origen/api/auth/me" -Headers $headers -WebSession $sesion -TimeoutSec 20
     if (!$me.activo -or $me.rol -notin @('ADMINISTRADOR','VENDEDOR','LECTOR')) { throw 'Identidad inesperada.' }
     $csrf = Invoke-RestMethod "$origen/api/auth/csrf" -Headers $headers -WebSession $sesion -TimeoutSec 20
     if ($csrf.headerName -ne 'X-XSRF-TOKEN' -or $csrf.parameterName -ne '_csrf' -or !$csrf.token) { throw 'Contrato CSRF inesperado.' }
     Write-Host "Identidad activa verificada: $($me.username), rol $($me.rol). CSRF recibido (no se muestra)."
     if ($Accion -eq 'verificar') {
         $codigo = 0
-        # WebRequestSession puede conservar cabeceras de peticiones anteriores.
-        $sesion.Headers.Remove('Authorization')
+        $reutilizada = Invoke-RestMethod "$origen/api/auth/me" -Headers $headers -WebSession $sesion -TimeoutSec 20
+        if ($reutilizada.id -ne $me.id) { throw 'Sesion inesperada.' }
+        if (!(Cerrar-SesionApi $origen $sesion 20)) { throw 'Logout del servidor no confirmado.' }
         try { Invoke-RestMethod "$origen/api/auth/me" -Headers @{ 'X-Requested-With' = 'XMLHttpRequest' } -WebSession $sesion -TimeoutSec 20 | Out-Null }
         catch { if ($_.Exception.Response) { $codigo = [int]$_.Exception.Response.StatusCode } }
-        if ($codigo -ne 401) { throw 'Sin Basic no se obtuvo el 401 esperado.' }
-        $reingreso = Invoke-RestMethod "$origen/api/auth/me" -Headers $headers -WebSession $sesion -TimeoutSec 20
-        if ($reingreso.id -ne $me.id) { throw 'Reingreso inesperado.' }
-        Write-Host 'Sin Basic: 401. Reenviando Basic: identidad recuperada. Es una comprobacion HTTP, no un logout de navegador.'
+        if ($codigo -ne 401) { throw 'La sesion cerrada no obtuvo el 401 esperado.' }
+        Write-Host 'GET reutiliza sesion sin Basic. Logout del servidor confirmado; GET posterior: 401.'
     } else {
         if ($me.rol -ne 'ADMINISTRADOR') { throw 'Se requiere administrador de desarrollo.' }
         $nombre = Read-Host 'Nombre del nuevo usuario DE DESARROLLO'
@@ -47,6 +48,9 @@ try {
     $codigo = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 'sin respuesta HTTP o verificacion fallida' }
     throw "La comprobacion/alta no termino correctamente ($codigo). Revisa servicios, rol y datos; no se reintenta automaticamente."
 } finally {
+    if ($sesion -and $sesion.Cookies.GetCookies([uri]$origen)['JSESSIONID']) {
+        if (!(Cerrar-SesionApi $origen $sesion 20)) { Write-Warning 'No se confirmo el cierre de sesion del servidor.' }
+    }
     if ($headers) { $headers.Clear() }
     if ($sesion) { $sesion.Headers.Clear() }
     $csrf = $null; $body = $null; $password = $null; $credencial = $null; $sesion = $null
