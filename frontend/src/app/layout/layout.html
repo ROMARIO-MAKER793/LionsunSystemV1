@@ -1,0 +1,33 @@
+<a class="saltar" href="#contenido">Ir al contenido</a>
+<aside class="lateral">
+  <div class="marca"><app-marca /><strong>Lionsun</strong></div>
+  <ng-container *ngTemplateOutlet="opciones" />
+</aside>
+<div class="area">
+  <div class="barra-movil">
+    <div class="marca"><app-marca /><strong>Lionsun</strong></div>
+    <button #abrir class="menu" type="button" aria-controls="menu-movil" aria-haspopup="dialog" [attr.aria-expanded]="menuAbierto()" (click)="abrirMenu()">Menú</button>
+  </div>
+  <main id="contenido" tabindex="-1"><h1>Inicio</h1><router-outlet /></main>
+</div>
+<dialog #panel id="menu-movil" aria-labelledby="titulo-menu" (close)="alCerrarMenu()">
+  <div class="titulo-panel"><strong id="titulo-menu">Menú Lionsun</strong><button class="cerrar" type="button" autofocus (click)="cerrarMenu()">Cerrar menú</button></div>
+  @if (menuAbierto()) { <ng-container *ngTemplateOutlet="opciones" /> }
+</dialog>
+<ng-template #opciones>
+  <nav aria-label="Navegación principal">
+    <a routerLink="/app" aria-current="page" (click)="cerrarMenu()">Inicio</a>
+    @if (auth.usuario()?.rol !== 'LECTOR') {
+      <button disabled>Clientes <small>Pendiente</small></button>
+      <button disabled>Guías <small>Pendiente</small></button>
+      <button disabled>Cobranzas <small>Pendiente</small></button>
+    }
+    @if (auth.usuario()?.rol === 'ADMINISTRADOR' || auth.usuario()?.rol === 'LECTOR') {
+      <button disabled>Reportes <small>Pendiente</small></button>
+    }
+  </nav>
+  <div class="cuenta"><strong>{{ auth.usuario()?.nombre }}</strong><span>{{ auth.usuario()?.rol }}</span>
+    <button class="salir" type="button" [disabled]="saliendo()" (click)="salir()">{{ saliendo() ? 'Cerrando sesión…' : 'Cerrar sesión' }}</button>
+    @if (errorSalida()) { <p role="alert">{{ errorSalida() }}</p> }
+  </div>
+</ng-template>

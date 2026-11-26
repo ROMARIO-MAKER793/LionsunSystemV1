@@ -1,0 +1,76 @@
+@if (!auth.estaAutenticado()) {
+  <div class="estado" role="alert">Sesión sin credenciales. <a routerLink="/login">Iniciar sesión</a></div>
+} @else if (auth.usuario()?.rol === 'VENDEDOR') {
+  <section class="operativo">
+    <h2>Tu espacio de trabajo</h2><p>Consulta aquí las funciones operativas que se irán habilitando.</p>
+    <div class="accesos">@for (modulo of ['Clientes', 'Guías', 'Cobranzas']; track modulo) {
+      <article><h3>{{ modulo }}</h3><p>Pendiente de implementación en Angular.</p><button disabled>{{ modulo }} · Pendiente</button></article>
+    }</div>
+  </section>
+} @else if (financiero()) {
+  <form class="filtros" (ngSubmit)="aplicar()">
+    <div class="periodos" role="group" aria-label="Período">
+      @for (opcion of periodos; track opcion.valor) {
+        <button type="button" [attr.aria-pressed]="periodo === opcion.valor" (click)="seleccionarPeriodo(opcion.valor)">{{ opcion.nombre }}</button>
+      }
+    </div>
+    @if (periodo === 'personalizado') {
+      <label>Desde<input type="date" name="desde" [(ngModel)]="rango.desde" required></label>
+      <label>Hasta<input type="date" name="hasta" [(ngModel)]="rango.hasta" required></label>
+      <button class="primario" type="submit">Aplicar rango</button>
+    }
+    <span class="zona">Fechas de Lima · PEN</span>
+    <button type="button" (click)="cargar()">Actualizar</button>
+  </form>
+  @if (validacion) { <p class="error" role="alert">{{ validacion }}</p> }
+  <p class="periodo">Período aplicado: {{ aplicado.desde | date:'dd/MM/yyyy':'UTC' }} al {{ aplicado.hasta | date:'dd/MM/yyyy':'UTC' }}</p>
+  @if (resumen().cargando) { <p class="estado" role="status">Cargando resumen financiero…</p> }
+  @if (resumen().error) { <div class="estado error" role="alert">{{ resumen().error }}
+    @if (resumen().codigo === 401) { <a routerLink="/login">Iniciar sesión</a> }
+    @else if (resumen().codigo !== 403) { <button type="button" (click)="reintentar()">Reintentar</button> }
+  </div> }
+  @if (resumen().dato; as datos) {
+    <div class="tarjetas">
+      <article><h2>Ventas del período</h2><strong>{{ datos.ventasPorEntrega.importeVigenteActual | currency:'PEN':'S/ ':'1.2-2' }}</strong><p>Por entrega · Importe vigente</p></article>
+      <article><h2>Cobranzas netas del período</h2><strong>{{ datos.cobranzasPeriodo.neto | currency:'PEN':'S/ ':'1.2-2' }}</strong><p>Ingresos menos reversiones</p></article>
+      <article><h2>Deuda pendiente actual</h2><strong>{{ datos.saldosActuales.deudaTotal | currency:'PEN':'S/ ':'1.2-2' }}</strong><p>Saldo actual de todas las guías pendientes.</p></article>
+      <article><h2>Clientes con deuda actualmente</h2><strong>{{ datos.saldosActuales.clientesConDeuda }}</strong><p>Saldo actual · Sin filtro de período</p></article>
+    </div>
+    @if (datos.ventasPorEntrega.cantidadGuiasEntregadas === 0 && datos.cobranzasPeriodo.neto === 0) {
+      <p class="nota">Sin guías entregadas ni cobranza neta en este período. Los saldos actuales se muestran por separado.</p>
+    }
+    <details class="consulta"><summary>Información de los indicadores</summary><p>Ventas por fecha de entrega, con correcciones y anulaciones acumuladas, incluso posteriores al período. Cobranzas por fecha efectiva del período. Deuda y clientes deudores son saldos actuales, sin filtro de período ni corte histórico.</p><p>Resumen consultado: {{ datos.consultadoEn | date:'dd/MM/yyyy HH:mm':'-0500' }} (Lima).</p></details>
+  }
+  <div class="detalle">
+    <section [attr.aria-busy]="deudores().cargando">
+      <h2>Antigüedad de deudas</h2><p class="nota">Saldo actual por días desde la entrega.</p>
+      @if (deudores().cargando) { <p role="status">Cargando deudas…</p> }
+      @if (deudores().error) { <p class="error" role="alert">{{ deudores().error }}</p> }
+      @if (deudores().dato; as datos) {
+        <dl>@for (tramo of datos.totales.tramos; track tramo.tramo) {
+          <div><dt>{{ etiquetas[tramo.tramo] || tramo.tramo }}</dt><dd>{{ tramo.importePendiente | currency:'PEN':'S/ ':'1.2-2' }}</dd></div>
+        }</dl>
+        <h3>Principales clientes deudores</h3>
+        @if (!datos.clientes.contenido.length) { <p>No hay clientes con deuda actualmente.</p> }
+        <ol>@for (cliente of datos.clientes.contenido; track cliente.clienteId) {
+          <li><span>{{ cliente.nombre }}</span><strong>{{ cliente.deudaPendienteTotal | currency:'PEN':'S/ ':'1.2-2' }}</strong></li>
+        }</ol><p class="nota">Hasta 5 clientes, ordenados por mayor deuda.</p>
+      }
+    </section>
+    <section [attr.aria-busy]="movimientos().cargando">
+      <h2>Últimos pagos y reversiones</h2><p class="nota">Hasta 5 movimientos del período por fecha efectiva, del más reciente al más antiguo.</p>
+      @if (movimientos().cargando) { <p role="status">Cargando movimientos…</p> }
+      @if (movimientos().error) { <p class="error" role="alert">{{ movimientos().error }}</p> }
+      @if (movimientos().dato; as datos) {
+        @if (!datos.movimientos.contenido.length) { <p>No hay pagos ni reversiones en el período.</p> }
+        <ul class="pagos">@for (pago of datos.movimientos.contenido; track pago.tipo + pago.referenciaId) {
+          <li><div><strong>{{ pago.cliente.nombre }}</strong><span>{{ pago.tipo === 'REVERSION_PAGO' ? 'Reversión' : 'Ingreso' }} · {{ pago.codigoPago }}</span><span>{{ pago.fechaEfectiva | date:'dd/MM/yyyy':'UTC' }} · {{ pago.estadoPagoActual }}</span></div><strong>{{ pago.importeNeto | currency:'PEN':'S/ ':'1.2-2' }}</strong></li>
+        }</ul>
+      }
+    </section>
+  </div>
+  @if (deudores().error || movimientos().error) {
+    @if (deudores().codigo === 401 || movimientos().codigo === 401) { <a routerLink="/login">Iniciar sesión</a> }
+    @if ((deudores().error && ![401,403].includes(deudores().codigo)) || (movimientos().error && ![401,403].includes(movimientos().codigo))) { <button type="button" (click)="reintentar()">Reintentar consultas</button> }
+  }
+} @else { <p class="error" role="alert">Permisos insuficientes para mostrar Inicio.</p> }
