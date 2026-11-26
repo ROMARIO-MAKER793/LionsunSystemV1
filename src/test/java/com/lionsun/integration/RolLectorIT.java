@@ -43,6 +43,7 @@ class RolLectorIT {
     private final String database = "lionsun_f1_" + UUID.randomUUID().toString().replace("-", "");
     private final String secret = "Ls!" + UUID.randomUUID() + "x9";
     private final HttpClient http = HttpClient.newHttpClient();
+    private final com.lionsun.testsupport.SesionesPrueba sesiones = new com.lionsun.testsupport.SesionesPrueba();
     private final JsonMapper json = JsonMapper.builder().build();
     private JdbcTemplate jdbc;
     private int port, admin, seller, c1, c2, vacio, a, b, c, ajCargo, opCargo;
@@ -85,7 +86,7 @@ class RolLectorIT {
             }
             props.put("spring.flyway.enabled", "true"); props.put("spring.flyway.clean-disabled", "true");
             props.put("spring.jpa.hibernate.ddl-auto", "validate"); props.put("spring.sql.init.mode", "never");
-            props.put("LIONSUN_BOOTSTRAP_ADMIN", "false"); props.put("server.port", "0");
+            props.put("LIONSUN_BOOTSTRAP_ADMIN", "false"); props.put("server.servlet.session.cookie.secure", "false"); props.put("server.port", "0");
             props.put("server.address", "127.0.0.1"); props.put("spring.main.banner-mode", "off");
             app.getEnvironment().getPropertySources().addFirst(new MapPropertySource("owned-lector-container", props));
         }).run();
@@ -121,11 +122,11 @@ class RolLectorIT {
         return id("INSERT dbo.ajuste(venta_id,cliente_id,operacion_id,tipo,monto,fecha_efectiva,secuencia) OUTPUT INSERTED.id VALUES(?,?,?,?,CONVERT(decimal(19,2),?),?,?)",guia,cliente,operacion,tipo,monto,java.sql.Date.valueOf(tipo.equals("INICIAL")?"2026-01-01":"2026-11-23"),secuencia);
     }
     private HttpResponse<String> enviar(String metodo,String ruta,String user,String body,boolean csrf) throws Exception {
-        var cliente=clientesHttp.computeIfAbsent(user,u->HttpClient.newBuilder().cookieHandler(new java.net.CookieManager(null,java.net.CookiePolicy.ACCEPT_ALL)).build());
-        String auth="Basic "+Base64.getEncoder().encodeToString((user+":"+secret).getBytes(StandardCharsets.UTF_8));
-        var r=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).header("Authorization",auth);
+        var cliente=http;
+        String cookie=sesiones.cookie("http://127.0.0.1:"+port,user,secret);
+        var r=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).header("Cookie",cookie);
         if(csrf) {
-            var token=cliente.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/auth/csrf")).header("Authorization",auth).GET().build(),HttpResponse.BodyHandlers.ofString());
+            var token=cliente.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/auth/csrf")).header("Cookie",cookie).GET().build(),HttpResponse.BodyHandlers.ofString());
             assertEquals(200,token.statusCode()); var nodo=json.readTree(token.body());
             r.header(nodo.get("headerName").asText(),nodo.get("token").asText());
         }

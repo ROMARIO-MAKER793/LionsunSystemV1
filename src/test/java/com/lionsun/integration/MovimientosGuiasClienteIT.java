@@ -43,6 +43,7 @@ class MovimientosGuiasClienteIT {
     private final String database = "lionsun_f1_" + UUID.randomUUID().toString().replace("-", "");
     private final String secret = "Ls!" + UUID.randomUUID() + "x9";
     private final HttpClient http = HttpClient.newHttpClient();
+    private final com.lionsun.testsupport.SesionesPrueba sesiones = new com.lionsun.testsupport.SesionesPrueba();
     private final JsonMapper json = JsonMapper.builder().build();
     private JdbcTemplate jdbc;
     private int port, admin, seller, c1, c2, vacio, a, b, c, ajCargo, opCargo;
@@ -77,7 +78,7 @@ class MovimientosGuiasClienteIT {
             }
             props.put("spring.flyway.enabled", "true"); props.put("spring.flyway.clean-disabled", "true");
             props.put("spring.jpa.hibernate.ddl-auto", "validate"); props.put("spring.sql.init.mode", "never");
-            props.put("LIONSUN_BOOTSTRAP_ADMIN", "false"); props.put("server.port", "0");
+            props.put("LIONSUN_BOOTSTRAP_ADMIN", "false"); props.put("server.servlet.session.cookie.secure", "false"); props.put("server.port", "0");
             props.put("server.address", "127.0.0.1"); props.put("spring.main.banner-mode", "off");
             app.getEnvironment().getPropertySources().addFirst(new MapPropertySource("owned-f6e-container", props));
         }).run();
@@ -125,7 +126,7 @@ class MovimientosGuiasClienteIT {
     private String ruta(int cliente) { return "/api/admin/clientes/"+cliente+"/movimientos-guias"; }
     private HttpResponse<String> get(String ruta,String user) throws Exception {
         var r=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).GET();
-        if(user!=null) r.header("Authorization","Basic "+Base64.getEncoder().encodeToString((user+":"+secret).getBytes(StandardCharsets.UTF_8)));
+        if(user!=null) r.header("Cookie",sesiones.cookie("http://127.0.0.1:"+port,user,secret));
         return http.send(r.build(),HttpResponse.BodyHandlers.ofString());
     }
     private JsonNode ok(String r) throws Exception { var respuesta=get(r,"admin.fe"); assertEquals(200,respuesta.statusCode(),respuesta.body()); return json.readTree(respuesta.body()); }

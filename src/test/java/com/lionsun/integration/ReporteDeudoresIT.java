@@ -43,6 +43,7 @@ class ReporteDeudoresIT {
     private final String database = "lionsun_f1_" + UUID.randomUUID().toString().replace("-", "");
     private final String secret = "Ls!" + UUID.randomUUID() + "x9";
     private final HttpClient http = HttpClient.newHttpClient();
+    private final com.lionsun.testsupport.SesionesPrueba sesiones = new com.lionsun.testsupport.SesionesPrueba();
     private final JsonMapper json = JsonMapper.builder().build();
     private JdbcTemplate jdbc;
     private int port, admin, seller, c1, c2, c3, c4, c5, fuente, guiaParcial; private final LocalDate fecha=LocalDate.of(2026,11,23); private final List<Integer> limites=new ArrayList<>();
@@ -78,7 +79,7 @@ class ReporteDeudoresIT {
             }
             props.put("spring.flyway.enabled", "true"); props.put("spring.flyway.clean-disabled", "true");
             props.put("spring.jpa.hibernate.ddl-auto", "validate"); props.put("spring.sql.init.mode", "never");
-            props.put("LIONSUN_BOOTSTRAP_ADMIN", "false"); props.put("server.port", "0");
+            props.put("LIONSUN_BOOTSTRAP_ADMIN", "false"); props.put("server.servlet.session.cookie.secure", "false"); props.put("server.port", "0");
             props.put("server.address", "127.0.0.1"); props.put("spring.main.banner-mode", "off");
             app.getEnvironment().getPropertySources().addFirst(new MapPropertySource("owned-f6d-container", props));
         }).run();
@@ -126,7 +127,7 @@ class ReporteDeudoresIT {
     private void compensar(int app,String monto,int op) { jdbc.update("INSERT dbo.compensacion_aplicacion(aplicacion_id,operacion_id,monto,fecha_efectiva) VALUES(?,?,CONVERT(decimal(19,2),?),?)",app,op,monto,fecha); }
     private HttpResponse<String> get(String ruta,String user) throws Exception {
         var r=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).GET();
-        if(user!=null) r.header("Authorization","Basic "+Base64.getEncoder().encodeToString((user+":"+secret).getBytes(StandardCharsets.UTF_8)));
+        if(user!=null) r.header("Cookie",sesiones.cookie("http://127.0.0.1:"+port,user,secret));
         return http.send(r.build(),HttpResponse.BodyHandlers.ofString());
     }
     private JsonNode ok(String ruta) throws Exception { var r=get(ruta,"admin.fd"); assertEquals(200,r.statusCode(),r.body()); return json.readTree(r.body()); }

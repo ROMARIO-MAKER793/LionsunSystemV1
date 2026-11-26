@@ -42,8 +42,8 @@ class LionsunSystemV1ApplicationIT {
     private final String database = "lionsun_f1_" + UUID.randomUUID().toString().replace("-", "");
     private final String password = "Ls!" + UUID.randomUUID() + "x9";
     private int port;
-    private final HttpClient client = HttpClient.newBuilder()
-            .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build();
+    private final HttpClient client = HttpClient.newHttpClient();
+    private final com.lionsun.testsupport.SesionesPrueba sesiones = new com.lionsun.testsupport.SesionesPrueba();
     private final JsonMapper json = JsonMapper.builder().build();
     private final boolean diagnosticoGetF6 = Boolean.getBoolean("lionsun.f6.get.diagnostico");
     private boolean cierreFuncionalF6 = Boolean.getBoolean("lionsun.f6.cierre.funcional");
@@ -115,6 +115,7 @@ class LionsunSystemV1ApplicationIT {
                     properties.put("spring.jpa.hibernate.ddl-auto", "validate");
                     properties.put("spring.sql.init.mode", "never");
                     properties.put("LIONSUN_BOOTSTRAP_ADMIN", "false");
+                    properties.put("server.servlet.session.cookie.secure", "false");
                     properties.put("server.port", "0");
                     properties.put("server.address", "127.0.0.1");
                     properties.put("spring.main.banner-mode", "off");
@@ -133,7 +134,7 @@ class LionsunSystemV1ApplicationIT {
     private HttpResponse<String> get(String path, String username, String secret) throws Exception {
         if(cierreF6Activo)guardaEsperas.exigirSinEsperas();
         var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).GET();
-        if (username != null) builder.header("Authorization", basic(username, secret));
+        if (username != null) builder.header("Cookie", cookieSesion(username, secret));
         HttpResponse<String> respuesta=null;
         long inicioHttp=System.nanoTime();
         try(var etapa=etapaPrueba("HTTP:GET:"+path)) {
@@ -142,12 +143,12 @@ class LionsunSystemV1ApplicationIT {
         if(cierreF6Activo)guardaEsperas.exigirSinEsperas();
         return respuesta;
     }
-    private String basic(String username, String secret) {
-        return "Basic " + Base64.getEncoder().encodeToString((username + ":" + secret).getBytes(StandardCharsets.UTF_8));
+    private String cookieSesion(String username, String secret) throws Exception {
+        return sesiones.cookie("http://127.0.0.1:" + port, username, secret);
     }
     private HttpResponse<String> post(String body, String username, boolean csrf) throws Exception {
         var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/admin/usuarios"))
-                .header("Authorization", basic(username, password)).header("Content-Type", "application/json");
+                .header("Cookie", cookieSesion(username, password)).header("Content-Type", "application/json");
         if (csrf) {
             var token = json.readTree(get("/api/auth/csrf", username, password).body());
             builder.header(token.get("headerName").asText(), token.get("token").asText());
@@ -671,8 +672,8 @@ class LionsunSystemV1ApplicationIT {
         String path="/api/guias/"+id, money=path+"/importe", change=importeRequest(0,"130.00");
         assertEquals(403,customer("PATCH",money,change,"seller.test","money-csrf",false).statusCode());
         assertEquals(400,customer("PATCH",money,change,"seller.test",null,true).statusCode());
-        var inactive=HttpRequest.newBuilder(customerRequest("PATCH",money,change,"seller.test","money-inactive",true),(name,value)->!name.equalsIgnoreCase("Authorization"))
-            .header("Authorization",basic("inactive.test",password)).build();
+        var inactive=HttpRequest.newBuilder(customerRequest("PATCH",money,change,"seller.test","money-inactive",true),(name,value)->!name.equalsIgnoreCase("Cookie"))
+            .header("Cookie",cookieSesion("inactive.test",password)).build();
         assertEquals(401,client.send(inactive,HttpResponse.BodyHandlers.ofString()).statusCode());
         for(String invalid:List.of("0","-1","1.001","100000000000000000.00","null"))
             assertEquals(400,customer("PATCH",money,importeRequest(0,invalid),"seller.test","money-invalid",true).statusCode());
@@ -734,7 +735,7 @@ class LionsunSystemV1ApplicationIT {
                 c.setAutoCommit(false);
                 st.executeUpdate("UPDATE dbo.venta SET version=version+1 WHERE id="+id);
                 st.executeUpdate("UPDATE dbo.ajuste SET monto=101 WHERE venta_id="+id+" AND tipo='INICIAL'");
-                var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).header("Authorization",basic("seller.test",password)).GET().build();
+                var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).header("Cookie",cookieSesion("seller.test",password)).GET().build();
                 var lectura=client.sendAsync(request,HttpResponse.BodyHandlers.ofString());
                 boolean esperando=false;
                 try {
@@ -809,7 +810,7 @@ class LionsunSystemV1ApplicationIT {
     private String originalCustomerReceipt;
     private HttpRequest customerRequest(String method,String path,String body,String username,String key,boolean csrf) throws Exception {
         var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path))
-            .header("Authorization",basic(username,password)).header("Content-Type","application/json")
+            .header("Cookie",cookieSesion(username,password)).header("Content-Type","application/json")
             .method(method,HttpRequest.BodyPublishers.ofString(body));
         if(key!=null) builder.header("Idempotency-Key",key);
         if(csrf) {
@@ -910,16 +911,16 @@ class LionsunSystemV1ApplicationIT {
     }
     private HttpRequest ownCsrf(HttpClient http,HttpRequest original) throws Exception {
         var tokenRequest=HttpRequest.newBuilder(original.uri().resolve("/api/auth/csrf"))
-            .header("Authorization",original.headers().firstValue("Authorization").orElseThrow()).GET().build();
+            .header("Cookie",original.headers().firstValue("Cookie").orElseThrow()).GET().build();
         HttpResponse<String> response;
         try(var etapa=etapaPrueba("HTTP:CSRF:cliente-independiente")) {response=http.send(tokenRequest,HttpResponse.BodyHandlers.ofString());}
         assertEquals(200,response.statusCode());
         var token=json.readTree(response.body());
         String header=token.get("headerName").asText();
-        return HttpRequest.newBuilder(original,(name,value)->!name.equalsIgnoreCase(header) && !name.equalsIgnoreCase("Cookie"))
+        return HttpRequest.newBuilder(original,(name,value)->!name.equalsIgnoreCase(header))
             .setHeader(header,token.get("token").asText()).build();
     }
-    /** Independent cookie jars prevent concurrent CSRF token rotation from invalidating a contender. */
+    /** Cada contendiente conserva el par cookie/token de su solicitud autenticada. */
     private List<HttpResponse<String>> competing(HttpRequest one,HttpRequest two,String lockSql) throws Exception {
         try(var httpOne=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
             var httpTwo=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
@@ -1206,7 +1207,7 @@ class LionsunSystemV1ApplicationIT {
         try {
             escritor=client.sendAsync(customerRequest("POST","/api/cobranzas",cobro(c,g,"10"),"seller.test","deudor-writer-pay",true),HttpResponse.BodyHandlers.ofString());
             assertTrue(adquirido.await(10,java.util.concurrent.TimeUnit.SECONDS));
-            lector=client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/clientes/deudores")).header("Authorization",basic("seller.test",password)).GET().build(),HttpResponse.BodyHandlers.ofString());
+            lector=client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/clientes/deudores")).header("Cookie",cookieSesion("seller.test",password)).GET().build(),HttpResponse.BodyHandlers.ofString());
             // SNAPSHOT debe completar sin esperar la puerta X del cliente: ve el estado confirmado anterior.
             var previa=lector.get(10,java.util.concurrent.TimeUnit.SECONDS);assertEquals(200,previa.statusCode(),previa.body());assertEquals(100,deudaHttp(previa.body(),c));
             liberar.countDown();
@@ -1362,7 +1363,7 @@ class LionsunSystemV1ApplicationIT {
             }return resultado;};
           var advisor=new org.springframework.aop.support.DefaultPointcutAdvisor(pausa);proxy.addAdvisor(0,advisor);
           try{
-            var read=client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/clientes/deudores?size=100")).header("Authorization",basic("seller.test",password)).GET().build(),HttpResponse.BodyHandlers.ofString());
+            var read=client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/clientes/deudores?size=100")).header("Cookie",cookieSesion("seller.test",password)).GET().build(),HttpResponse.BodyHandlers.ofString());
             boolean listo=leido.await(10,java.util.concurrent.TimeUnit.SECONDS);
             if(!listo)Files.writeString(Path.of("target/deudores-senal.txt"),"iteracion="+i+"; etapa="+etapa.get()+"; httpDone="+read.isDone()+"; respuesta="+(read.isDone()?read.join().statusCode()+" "+read.join().body():"pendiente"));
             assertTrue(listo,"Consulta sin señal: iteracion="+i+", etapa="+etapa.get()+", HTTP terminado="+read.isDone());
@@ -1483,8 +1484,8 @@ class LionsunSystemV1ApplicationIT {
         var r=competing(cmd,cmd,"SELECT id FROM dbo.operacion WITH (TABLOCKX,HOLDLOCK)");
         assertEquals(List.of(201,201),r.stream().map(HttpResponse::statusCode).toList());assertEquals(r.get(0).body(),r.get(1).body());
         assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.reversion_pago WHERE pago_id="+segundo));
-        var inactivo=HttpRequest.newBuilder(customerRequest("POST",ruta,MOTIVO_REV,"admin.test","rev-inactive",true),(n,v)->!n.equalsIgnoreCase("Authorization"))
-            .header("Authorization",basic("inactive.test",password)).build();
+        var inactivo=HttpRequest.newBuilder(customerRequest("POST",ruta,MOTIVO_REV,"admin.test","rev-inactive",true),(n,v)->!n.equalsIgnoreCase("Cookie"))
+            .header("Cookie",cookieSesion("inactive.test",password)).build();
         assertEquals(401,client.send(inactivo,HttpResponse.BodyHandlers.ofString()).statusCode());
         int op=scalar("SELECT operacion_id FROM dbo.cobranza WHERE id="+json.readTree(p.body()).get("cobranzaId").asInt());
         int app=scalar("SELECT id FROM dbo.aplicacion_pago WHERE pago_id="+segundo);
@@ -1672,12 +1673,10 @@ class LionsunSystemV1ApplicationIT {
     private tools.jackson.databind.JsonNode cierreF6CsrfInicial;
     private String cierreF6CookieInicial;
 
-    private String cierreF6CookieCsrf() {
-        var cookies=((CookieManager)client.cookieHandler().orElseThrow()).getCookieStore()
-            .get(URI.create("http://127.0.0.1:"+port+"/api/auth/csrf")).stream()
-            .filter(c->c.getName().equals("XSRF-TOKEN") && !c.hasExpired()).toList();
-        assertTrue(cookies.size()<=1,"Contexto CSRF ambiguo");
-        return cookies.isEmpty()?null:cookies.getFirst().getValue();
+    private String cierreF6CookieCsrf() throws Exception {
+        return Arrays.stream(cookieSesion("admin.test",password).split("; "))
+            .filter(c->c.startsWith("XSRF-TOKEN=")).map(c->c.substring("XSRF-TOKEN=".length()))
+            .findFirst().orElse(null);
     }
     private tools.jackson.databind.JsonNode cierreF6ValidarToken(HttpResponse<String> respuesta) throws Exception {
         assertEquals(200,respuesta.statusCode(),"Fallo al obtener CSRF real");
@@ -1709,7 +1708,7 @@ class LionsunSystemV1ApplicationIT {
         boolean aprobado=false;
         try {
             var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/auth/csrf"))
-                .header("Authorization",basic("admin.test",password)).GET().build();
+                .header("Cookie",cookieSesion("admin.test",password)).GET().build();
             // Preparación explícita: no usa get(), no altera ni limpia GuardaEsperas financiera.
             pendiente=client.sendAsync(request,HttpResponse.BodyHandlers.ofString());
             long restante=presupuesto-(System.nanoTime()-inicio);
@@ -1977,7 +1976,7 @@ class LionsunSystemV1ApplicationIT {
     private void getF6PrimerHttp() throws Exception {
         long inicio=System.nanoTime();boolean aprobado=false;
         var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/auth/csrf"))
-                .header("Authorization",basic("admin.test",password)).GET().build();
+                .header("Cookie",cookieSesion("admin.test",password)).GET().build();
         var pendiente=client.sendAsync(request,HttpResponse.BodyHandlers.ofString());
         try {
             long restante=java.util.concurrent.TimeUnit.SECONDS.toNanos(20)-(System.nanoTime()-inicio);
@@ -2100,7 +2099,7 @@ class LionsunSystemV1ApplicationIT {
             guardaEsperas.exigirSinEsperas();assertEquals(q,java.time.LocalDate.now(java.time.ZoneId.of("America/Lima")));
             assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
             var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+f6Ruta(p.toString(),q.toString())))
-                    .header("Authorization",basic("admin.test",password)).GET().build();
+                    .header("Cookie",cookieSesion("admin.test",password)).GET().build();
             getF6Evento("HTTP_INICIO GET resumen rango="+p+".."+q);
             medicionGetF6.httpActivo=true;
             muestra=observador.schedule(()->getF6Observar(consulta),10,java.util.concurrent.TimeUnit.SECONDS);
@@ -2513,7 +2512,7 @@ class LionsunSystemV1ApplicationIT {
         var antes=c5Snapshot(c);guardaEsperas.exigirSinEsperas();
         {
             var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/clientes/"+c+"/cobranzas?size=100"))
-                .header("Authorization",basic("seller.test",password)).GET().build();
+                .header("Cookie",cookieSesion("seller.test",password)).GET().build();
             HttpResponse<String> respuesta;
 
             try(var etapa=etapaPrueba("HTTP:historial")) {respuesta=client.send(request,HttpResponse.BodyHandlers.ofString());}
@@ -2592,7 +2591,7 @@ class LionsunSystemV1ApplicationIT {
         var cmds=new ArrayList<ComandoC5>();int c=c5Cliente(cmds,"anu-sin-pagos"),g=c5Guia(cmds,c,"950001","100","2026-01-01");
         String ruta=anulacionRuta(g),body=anulacionBody(g);var antes=c5Snapshot(c);
         var req=customerRequest("POST",ruta,body,"admin.test","anu-sin",true);
-        assertEquals(401,client.send(HttpRequest.newBuilder(req,(n,v)->!n.equalsIgnoreCase("Authorization")).build(),HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(401,client.send(HttpRequest.newBuilder(req,(n,v)->!n.equalsIgnoreCase("Cookie")).build(),HttpResponse.BodyHandlers.ofString()).statusCode());
         assertEquals(403,customer("POST",ruta,body,"seller.test","anu-sin",true).statusCode());
         assertEquals(403,customer("POST",ruta,body,"admin.test","anu-sin",false).statusCode());
         assertEquals(400,customer("POST",ruta,body.replace("Mercaderia rechazada"," "),"admin.test","anu-sin",true).statusCode());
@@ -2897,10 +2896,10 @@ class LionsunSystemV1ApplicationIT {
     @Test @Order(74) void creditoC4Seguridad() throws Exception {
         creditoC4Bootstrap();int c=crearClienteBusqueda("C4 seguridad",null,"c4-seguridad"),g=guiaCobro(c,"920030");
         var request=customerRequest("POST",creditoC4Ruta(c),creditoC4Body(g,"1"),"seller.test","c4-seguridad-clave",true);
-        var sinAuth=HttpRequest.newBuilder(request,(n,v)->!n.equalsIgnoreCase("Authorization")).build();
+        var sinAuth=HttpRequest.newBuilder(request,(n,v)->!n.equalsIgnoreCase("Cookie")).build();
         assertEquals(401,client.send(sinAuth,HttpResponse.BodyHandlers.ofString()).statusCode());
-        var inactivo=HttpRequest.newBuilder(request,(n,v)->!n.equalsIgnoreCase("Authorization"))
-            .header("Authorization",basic("inactive.test",password)).build();
+        var inactivo=HttpRequest.newBuilder(request,(n,v)->!n.equalsIgnoreCase("Cookie"))
+            .header("Cookie",cookieSesion("inactive.test",password)).build();
         assertEquals(401,client.send(inactivo,HttpResponse.BodyHandlers.ofString()).statusCode());
         assertEquals(400,customer("POST",creditoC4Ruta(c),creditoC4Body(g,"1"),"seller.test",null,true).statusCode());
         var servicio=context.getBean(com.lionsun.cobranzas.service.AplicacionCreditoService.class);
@@ -3099,7 +3098,7 @@ class LionsunSystemV1ApplicationIT {
             // La petición anterior no garantiza conservar cookie CSRF. Renovar
             // el contexto con el MISMO cliente, sin cambiar identidad/clave/body.
             var replayRequest=HttpRequest.newBuilder(ownCsrf(httpReplay,original),(n,v)->true).header("X-C3-Diagnostico","replay").build();
-            assertTrue(original.headers().firstValue("Authorization").equals(replayRequest.headers().firstValue("Authorization")),"Misma identidad en replay");
+            assertTrue(original.headers().firstValue("Cookie").equals(replayRequest.headers().firstValue("Cookie")),"Misma identidad en replay");
             assertEquals(original.headers().firstValue("Idempotency-Key"),replayRequest.headers().firstValue("Idempotency-Key"));
             assertTrue(original.bodyPublisher().orElseThrow()==replayRequest.bodyPublisher().orElseThrow(),"Mismo payload en replay");
             var replay=httpReplay.send(replayRequest,HttpResponse.BodyHandlers.ofString());
@@ -3122,8 +3121,8 @@ class LionsunSystemV1ApplicationIT {
         int id=guiaCobro(cliente,"820001");String body=cobro(cliente,id,"40.00");
         assertEquals(403,customer("POST","/api/cobranzas",body,"seller.test","cobro-csrf",false).statusCode());
         assertEquals(400,customer("POST","/api/cobranzas",body,"seller.test",null,true).statusCode());
-        var inactive=HttpRequest.newBuilder(customerRequest("POST","/api/cobranzas",body,"seller.test","cobro-inactive",true),(n,v)->!n.equalsIgnoreCase("Authorization"))
-            .header("Authorization",basic("inactive.test",password)).build();
+        var inactive=HttpRequest.newBuilder(customerRequest("POST","/api/cobranzas",body,"seller.test","cobro-inactive",true),(n,v)->!n.equalsIgnoreCase("Cookie"))
+            .header("Cookie",cookieSesion("inactive.test",password)).build();
         assertEquals(401,client.send(inactive,HttpResponse.BodyHandlers.ofString()).statusCode());
         for(String monto:List.of("0","-1","1.001","100000000000000000.00"))
             assertEquals(400,customer("POST","/api/cobranzas",cobro(cliente,id,monto),"seller.test","invalid-money",true).statusCode());
@@ -3367,7 +3366,7 @@ class LionsunSystemV1ApplicationIT {
                     c.setAutoCommit(false);st.execute("SELECT id FROM dbo.cliente WITH (XLOCK,HOLDLOCK,ROWLOCK) WHERE id="+cliente);
                     st.execute("UPDATE dbo.venta SET version=version+1 WHERE id="+a);
                     int spid;try(var rs=st.executeQuery("SELECT @@SPID")){rs.next();spid=rs.getInt(1);}
-                    var read=client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).header("Authorization",basic("seller.test",password)).GET().build(),HttpResponse.BodyHandlers.ofString());
+                    var read=client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).header("Cookie",cookieSesion("seller.test",password)).GET().build(),HttpResponse.BodyHandlers.ofString());
                     try {esperarBloqueo(spid,read);st.execute("SELECT id FROM dbo.venta WITH (XLOCK,HOLDLOCK,ROWLOCK) WHERE id="+b);}
                     finally {c.rollback();}
                     var response=read.get(20,java.util.concurrent.TimeUnit.SECONDS);assertEquals(200,response.statusCode(),response.body());
@@ -3511,7 +3510,7 @@ class LionsunSystemV1ApplicationIT {
                 conn.setAutoCommit(false);st.execute("SELECT id FROM dbo.cliente WITH (XLOCK,HOLDLOCK,ROWLOCK) WHERE id="+cliente);
                 st.execute("UPDATE dbo.pago SET monto=99 WHERE cobranza_id="+id);
                 int spid;try(var rs=st.executeQuery("SELECT @@SPID")){rs.next();spid=rs.getInt(1);}
-                var lectura=client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).header("Authorization",basic("seller.test",password)).GET().build(),HttpResponse.BodyHandlers.ofString());
+                var lectura=client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).header("Cookie",cookieSesion("seller.test",password)).GET().build(),HttpResponse.BodyHandlers.ofString());
                 try{esperarBloqueo(spid,lectura);assertFalse(lectura.isDone());}finally{conn.rollback();}
                 var response=lectura.get(20,java.util.concurrent.TimeUnit.SECONDS);assertEquals(200,response.statusCode());assertEquals(confirmado,response.body());
             }
@@ -3641,7 +3640,7 @@ class LionsunSystemV1ApplicationIT {
                 conn.setAutoCommit(false);st.execute("SELECT id FROM dbo.cliente WITH (XLOCK,HOLDLOCK,ROWLOCK) WHERE id="+c);
                 st.execute("UPDATE dbo.pago SET monto=99 WHERE id="+p);int spid;
                 try(var rs=st.executeQuery("SELECT @@SPID")){rs.next();spid=rs.getInt(1);}
-                var lectura=client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).header("Authorization",basic("seller.test",password)).GET().build(),HttpResponse.BodyHandlers.ofString());
+                var lectura=client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).header("Cookie",cookieSesion("seller.test",password)).GET().build(),HttpResponse.BodyHandlers.ofString());
                 try {esperarBloqueo(spid,lectura);assertFalse(lectura.isDone());}finally {conn.rollback();}
                 try {
                     var despues=lectura.get(20,java.util.concurrent.TimeUnit.SECONDS);assertEquals(200,despues.statusCode(),despues.body());assertEquals(antes.body(),despues.body());
@@ -3945,7 +3944,7 @@ class LionsunSystemV1ApplicationIT {
             st.execute("SELECT id FROM dbo.cliente WITH ("+(pago?"XLOCK":"HOLDLOCK")+",ROWLOCK) WHERE id="+c);
             if(!pago)st.execute("SELECT id FROM dbo.venta WITH (XLOCK,HOLDLOCK,ROWLOCK) WHERE id="+g);
             int spid;try(var rs=st.executeQuery("SELECT @@SPID")){rs.next();spid=rs.getInt(1);}
-            var lectura=client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).header("Authorization",basic("seller.test",password)).GET().build(),HttpResponse.BodyHandlers.ofString());
+            var lectura=client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+ruta)).header("Cookie",cookieSesion("seller.test",password)).GET().build(),HttpResponse.BodyHandlers.ofString());
             try{esperarBloqueo(spid,lectura);assertFalse(lectura.isDone());}finally{conn.rollback();}
             var response=lectura.get(20,java.util.concurrent.TimeUnit.SECONDS);assertEquals(200,response.statusCode());assertEquals(antes,response.body());
         }

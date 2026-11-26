@@ -76,6 +76,7 @@ class AplicacionCreditoTest {
  @Test void usaMasDeCienFuentesConCentavosYSecuenciaGlobal() {
   efectos();ReflectionTestUtils.setField(service,"em",mock(EntityManager.class));
   var antes=mock(GuiaResponse.class);var despues=mock(GuiaResponse.class);
+  when(antes.operacionAnulacionId()).thenReturn(null); // Guía vigente: Mockito devuelve 0 para Integer si no se configura.
   when(antes.fechaEntrega()).thenReturn(LocalDate.of(2026,1,1));when(antes.saldoPendiente()).thenReturn(new BigDecimal("10.00"));
   when(despues.saldoPendiente()).thenReturn(new BigDecimal("8.99"));
   when(guias.bloquearSeleccionParaCobro(1,List.of(7))).thenReturn(List.of(antes),List.of(despues));
