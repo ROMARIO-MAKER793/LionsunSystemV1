@@ -4,15 +4,19 @@ import { spawn } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { simulacionFinanciera } from './guias-financieras-chrome.mjs';
+import { simulacionRegistroCobranza, ensayarRegistroCobranza } from './cobranzas-registro-chrome.mjs';
 
 const gestion = process.argv.includes('--gestion');
+const probarCobranzas = process.argv.includes('--cobranzas');
+const registroCobranzas = process.argv.includes('--registro-cobranzas');
+const cobros = simulacionRegistroCobranza();
 const registroGuias = process.argv.includes('--registro-guias');
 const correccionGuias = process.argv.includes('--correccion-guias');
 const finanzasGuias = process.argv.includes('--finanzas-guias');
 const finanzas = simulacionFinanciera();
 const probarDetalle = process.argv.includes('--detalle-guias');
 const probarGuias = process.argv.includes('--guias') || probarDetalle;
-if ([gestion, probarGuias, registroGuias, correccionGuias, finanzasGuias].filter(Boolean).length > 1) throw new Error('Ejecutar los modos por separado.');
+if ([gestion, probarGuias, registroGuias, correccionGuias, finanzasGuias, probarCobranzas, registroCobranzas].filter(Boolean).length > 1) throw new Error('Ejecutar los modos por separado.');
 let rolCorreccion = 'ADMINISTRADOR', rechazoCorreccion = 0;
 let guiaCorreccion = { id: 9002, clienteId: 1, vendedorId: 1, numeroGuia: '008831', cantidadDocenas: 2, fechaEntrega: '2026-01-02', observaciones: 'Texto anterior', version: 7, origen: 'NUEVA', importeInicial: 100, saldoInicial: 100, importeVigente: 100, saldoPendiente: 100, estado: 'VIGENTE', operacionAnulacionId: null, fechaAnulacion: null };
 const intentosCorreccion = [];
@@ -77,6 +81,12 @@ try {
       if (mensaje.error) p?.reject(new Error('Chrome rechazó una orden')); else p?.resolve(mensaje.result);
     } else if (mensaje.method === 'Fetch.requestPaused') {
       const { requestId, request } = mensaje.params, url = new URL(request.url);
+      if (registroCobranzas) {
+        const respuesta = cobros.responder(request, url);
+        if (respuesta.perderRespuesta) void comando('Fetch.failRequest', { requestId, errorReason: 'TimedOut' }).catch(() => fallos.push('Timeout de cobranza falló'));
+        else void comando('Fetch.fulfillRequest', { requestId, responseCode: respuesta.status, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(respuesta.body).toString('base64') }).catch(() => fallos.push('Intercepción de cobranza falló'));
+        return;
+      }
       if (finanzasGuias) {
         const respuesta = finanzas.responder(request, url);
         if (respuesta.perderRespuesta) void comando('Fetch.failRequest', { requestId, errorReason: 'TimedOut' }).catch(() => fallos.push('Timeout financiero falló'));
@@ -169,7 +179,7 @@ try {
         const pagina = { content: [], page: Number(url.searchParams.get('page') ?? 0), size: 20, hasNext: false };
         if (url.pathname.endsWith('/estado-cuenta')) datos = { cliente: { id, nombre: clientes.get(id).nombre }, deudaPendienteTotal: id < 100 ? 100 : 0, creditoDisponible: id < 100 ? 50 : 0, cantidadGuiasPendientes: id < 100 ? 1 : 0, importeVigenteTotal: id < 100 ? 180 : 0, totalAplicado: id < 100 ? 80 : 0, ultimoPago: null };
         else if (url.pathname.endsWith('/guias')) datos = { ...pagina, content: probarGuias ? guiasSimuladas.filter(g => g.clienteId === id) : id < 100 ? [{ id: 11, clienteId: id, numeroGuia: '000012', fechaEntrega: '2026-11-25', importeVigente: 180, saldoPendiente: 100, estado: 'VIGENTE' }] : [] };
-        else if (url.pathname.endsWith('/cobranzas')) datos = { ...pagina, content: registroGuias ? [] : probarDetalle ? cobranzasDetalle(id) : [{ cobranzaId: 8, cliente: { id }, responsable: { nombre: 'Prueba' }, pago: { pagoId: 9, codigoPago: 'PAGO-SIMULADO', monto: 80, metodoPago: 'YAPE', fechaPago: '2026-11-25', estado: 'VIGENTE', reversion: null, aplicaciones: [] } }] };
+        else if (url.pathname.endsWith('/cobranzas')) datos = { ...pagina, content: registroGuias ? [] : probarDetalle || probarCobranzas ? cobranzasDetalle(id) : [{ cobranzaId: 8, cliente: { id }, responsable: { nombre: 'Prueba' }, pago: { pagoId: 9, codigoPago: 'PAGO-SIMULADO', monto: 80, metodoPago: 'YAPE', fechaPago: '2026-11-25', estado: 'VIGENTE', reversion: null, aplicaciones: [] } }] };
         else if (url.pathname.endsWith('/credito/movimientos')) datos = { ...pagina, clienteId: id };
         else if (url.pathname.endsWith('/credito')) datos = { ...pagina, clienteId: id, creditoDisponibleTotal: registroGuias || (probarDetalle && id !== 5) ? 0 : 50, content: probarDetalle || registroGuias ? [] : [{ pagoId: 10, codigoPago: 'CREDITO-SIMULADO', fechaPago: '2026-11-25', montoOriginal: 150, aplicadoNeto: 100, disponible: 50 }] };
         else datos = clientes.get(id);
@@ -187,7 +197,36 @@ try {
   await comando('Page.enable'); await comando('Runtime.enable');
   await comando('Fetch.enable', { patterns: [{ urlPattern: '*/api/*', requestStage: 'Request' }] });
   await comando('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-  if (finanzasGuias) {
+  if (registroCobranzas) {
+    await ensayarRegistroCobranza({ comando, evaluar, esperar, assert, sim: cobros });
+  } else if (probarCobranzas) {
+    await comando('Page.navigate', { url: 'http://localhost:4200/app/cobranzas' });
+    await esperar(() => evaluar("!!document.querySelector('#cobranza-cliente')"));
+    assert(peticiones.every(p => p.startsWith('/api/auth/')), 'Consulta sin seleccionar cliente');
+    await evaluar("{const e=document.querySelector('#cobranza-cliente');e.value='Cliente';e.dispatchEvent(new Event('input'));document.querySelector('app-cobranzas form').requestSubmit();}");
+    await esperar(() => evaluar("document.querySelectorAll('app-cobranzas .clientes button').length===6"));
+    for (const [indice, importes] of [[1,['80.00']],[2,['150.00']],[3,['100.00','200.00']],[4,['170.00']]]) {
+      const antes = peticiones.length;
+      await evaluar(`document.querySelectorAll('app-cobranzas .clientes button')[${indice}].click()`);
+      await esperar(() => evaluar(`document.querySelectorAll('app-cobranzas .pago').length===${importes.length}`));
+      const recibidos = await evaluar("[...document.querySelectorAll('app-cobranzas .pago .importe')].map(e=>e.textContent.trim())");
+      assert(importes.every((v,i)=>recibidos[i].includes(v)), 'Importes originales incorrectos');
+      assert(peticiones.length === antes+1, 'N+1 o consultas duplicadas');
+      for (const width of [1280,375,320]) {
+        await comando('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width<760 });
+        assert(await evaluar('document.documentElement.scrollWidth<=innerWidth'), 'Cobranzas desborda');
+      }
+    }
+    assert(await evaluar("document.querySelectorAll('app-cobranzas .pago').length===1 && !document.querySelector('app-cobranzas .pago .importe').textContent.includes('50.00')"), 'Crédito E duplicó ingreso');
+    await evaluar("document.querySelector('.menu').click()"); await esperar(() => evaluar("document.querySelector('dialog')?.open"));
+    await comando('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27}); await comando('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await esperar(() => evaluar("!document.querySelector('dialog').open && document.activeElement===document.querySelector('.menu')"));
+    await evaluar("[...document.querySelectorAll('app-cobranzas button')].find(b=>b.textContent.trim()==='Limpiar').click()");
+    await esperar(() => evaluar("document.querySelectorAll('app-cobranzas .pago').length===0"));
+    assert(escrituras===0 && !peticiones.some(p=>p.startsWith('/api/admin/')), 'Escritura o reporte administrativo');
+    assert(await evaluar('localStorage.length===0 && sessionStorage.length===0'), 'Persistencia financiera');
+    console.log(JSON.stringify({resultado:'OK',cobranzas:true,transporte:'HTTP simulado, sin backend ni SQL',pagos:[80,150,100,200,170],viewports:[1280,375,320],escrituras:0}));
+  } else if (finanzasGuias) {
     await finanzas.ejecutar({ comando, evaluar, esperar, assert });
   } else if (correccionGuias) {
     const detalleListo = () => evaluar("!!document.querySelector('a[href=\"/app/guias/9002/corregir\"]')");
@@ -456,7 +495,7 @@ try {
     assert(escrituras === 0, 'El ensayo de Guías realizó escrituras');
   }
   assert(fallos.length === 0, 'Se detectaron errores en la simulación');
-  if (!correccionGuias && !finanzasGuias) {
+  if (!correccionGuias && !finanzasGuias && !probarCobranzas && !registroCobranzas) {
   console.log(JSON.stringify({ resultado: 'OK', transporte: 'HTTP simulado, sin backend ni SQL', gestion, guias: probarGuias, detalle_guias: probarDetalle, registro_guias: registroGuias, escrituras_simuladas: escrituras, viewports: [1280, 375, 320], comprobaciones: registroGuias ? ['cliente real de respuesta', 'inactivo no seleccionable', 'número no automático', 'ceros iniciales', 'consulta antes de guardar', 'CSRF vigente', 'timeout después de persistir en memoria', 'sin reintento automático', 'consulta sin adoptar', 'replay misma clave/cuerpo', 'un registro simulado', 'HTTP 201 y detalle', 'recarga sin POST', 'VENDEDOR sin reportes', 'sin almacenamiento'] : probarGuias ? ['sin listado general inventado', 'ceros iniciales', 'ocho guías simuladas', 'cliente real de respuesta', 'fechas y PEN', 'sin duplicados', 'vacío 404', 'selección por cliente', 'sin N+1', 'hasNext', 'regreso con búsqueda', 'menú móvil y teclado', 'sin almacenamiento', ...(probarDetalle ? ['detalle por ID', 'apertura desde cliente', 'ocho importes y saldos simulados', 'pago/aplicación/crédito separados', 'actor y registro de ajuste', 'sin escrituras en ficha'] : [])] : ['restauración de ruta', 'seis filas simuladas', 'sin duplicación inicial', 'menú superpuesto', 'teclado y foco', 'enlace móvil', 'sin desbordamiento', 'búsqueda vacía', 'limpiar búsqueda', 'ficha por ID', 'deuda y crédito independientes', 'cuatro pestañas', 'ceros iniciales', 'sin consultas repetidas al cambiar pestaña', 'regreso con filtros', 'sin almacenamiento persistente', ...(gestion ? ['alta', 'edición precargada', 'cancelación sin escritura', 'desactivación y reactivación', 'CSRF recién renovado', 'recibos y versión', 'listado actualizado'] : [])] }));
   }
 } finally {
