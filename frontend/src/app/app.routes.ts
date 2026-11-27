@@ -9,6 +9,8 @@ import { ClienteFormulario, clienteFormularioGuard } from './clientes/cliente-fo
 import { Guias } from './guias/guias';
 import { DetalleGuia } from './guias/guia-detalle';
 import { RegistroDeGuia, registroGuiaGuard } from './guias/guia-registro';
+import { CorreccionDeGuia, correccionGuiaGuard } from './guias/guia-correccion';
+import type { OperacionDeGuia } from './guias/guia-operacion';
 
 export const routes: Routes = [
   { path: 'login', component: Login, title: 'Iniciar sesión · Lionsun' },
@@ -21,6 +23,9 @@ export const routes: Routes = [
     { path: 'clientes/:id', component: FichaCliente, canActivate: [autenticacionGuard], title: 'Ficha de cliente · Lionsun' },
     { path: 'guias', component: Guias, canActivate: [autenticacionGuard], title: 'Guías · Lionsun' },
     { path: 'guias/nueva', component: RegistroDeGuia, canActivate: [autenticacionGuard], canDeactivate: [registroGuiaGuard], title: 'Nueva guía · Lionsun' },
+    { path: 'guias/:id/corregir', component: CorreccionDeGuia, canActivate: [autenticacionGuard], canDeactivate: [correccionGuiaGuard], title: 'Corregir datos · Lionsun' },
+    { path: 'guias/:id/importe', loadComponent: () => import('./guias/guia-operacion').then(m => m.OperacionDeGuia), canActivate: [autenticacionGuard], canDeactivate: [(c: OperacionDeGuia) => c.puedeSalir()], data: { operacion: 'importe' }, title: 'Corregir importe · Lionsun' },
+    { path: 'guias/:id/anular', loadComponent: () => import('./guias/guia-operacion').then(m => m.OperacionDeGuia), canActivate: [autenticacionGuard], canDeactivate: [(c: OperacionDeGuia) => c.puedeSalir()], data: { operacion: 'anulacion' }, title: 'Anular guía · Lionsun' },
     { path: 'guias/:id', component: DetalleGuia, canActivate: [autenticacionGuard], title: 'Detalle de guía · Lionsun' },
   ] },
   { path: '', pathMatch: 'full', redirectTo: 'app' },

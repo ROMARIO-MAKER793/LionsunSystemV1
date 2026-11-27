@@ -14,7 +14,7 @@ export class Layout {
   readonly auth = inject(AutenticacionService);
   private readonly router = inject(Router);
   readonly titulo = toSignal(this.router.events.pipe(filter(e => e instanceof NavigationEnd),
-    map(() => this.router.url === '/app/guias/nueva' ? 'Nueva guía' : this.router.url.startsWith('/app/guias/') ? 'Detalle de guía' : this.router.url.startsWith('/app/guias') ? 'Guías' : this.router.url === '/app/clientes/nuevo' ? 'Nuevo cliente' :
+    map(() => this.router.url === '/app/guias/nueva' ? 'Nueva guía' : /^\/app\/guias\/\d+\/importe$/.test(this.router.url) ? 'Corregir importe' : /^\/app\/guias\/\d+\/anular$/.test(this.router.url) ? 'Anular guía' : /^\/app\/guias\/\d+\/corregir$/.test(this.router.url) ? 'Corregir datos' : this.router.url.startsWith('/app/guias/') ? 'Detalle de guía' : this.router.url.startsWith('/app/guias') ? 'Guías' : this.router.url === '/app/clientes/nuevo' ? 'Nuevo cliente' :
       /^\/app\/clientes\/\d+\/editar$/.test(this.router.url) ? 'Editar cliente' :
       /^\/app\/clientes\/\d+\/estado$/.test(this.router.url) ? 'Estado del cliente' :
       this.router.url.startsWith('/app/clientes/') ? 'Ficha de cliente' :

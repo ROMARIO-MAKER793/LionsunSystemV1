@@ -1,0 +1,46 @@
+@if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+@if (aviso()) { <p role="status">{{ aviso() }}</p> }
+@if (!perfilPermitido()) {
+  <p role="alert">No tienes permiso para esta operación. Tu acceso permanece en consulta.</p><button type="button" (click)="cancelar()">Regresar al detalle</button>
+} @else {
+  @if (cargando()) { <p role="status">Consultando la guía…</p> }
+  @if (base(); as g) {
+    <section><h2>{{ titulo }} · Guía {{ g.numeroGuia }}</h2>
+      <p>Cliente: <strong>{{ cliente() || ('Cliente ID ' + g.clienteId) }}</strong></p>
+      @if (errorCliente()) { <p role="alert">{{ errorCliente() }}</p><button type="button" (click)="consultarCliente()">Reintentar nombre del cliente</button> }
+      <p>Importe vigente: <strong>{{ pen(g.importeVigente) }}</strong></p>
+      @if (permitido()) {
+        @if (tipo === 'importe') {
+          <p>El servidor determina los saldos y, si corresponde, libera aplicaciones como crédito del mismo cliente. No se registra otra cobranza ni se aplica crédito automáticamente a otras guías.</p>
+          <p class="ayuda">El vendedor solo puede corregir sus guías sin antecedentes de aplicaciones, aunque el neto actual sea cero. El saldo no determina el permiso.</p>
+        } @else {
+          <p class="advertencia"><strong>Anular conserva la guía, su número, los pagos originales y el historial.</strong> Neutraliza la obligación y libera las aplicaciones netas como crédito del mismo cliente. No revierte pagos. La guía quedará anulada y su número seguirá reservado.</p>
+        }
+        <form [formGroup]="form" (ngSubmit)="guardar()" novalidate>
+          <fieldset [disabled]="guardando() || bloqueado()">
+            @if (tipo === 'importe') {
+              <label for="operacion-importe">Nuevo importe (PEN)</label><input id="operacion-importe" type="text" inputmode="decimal" formControlName="nuevoImporte" aria-describedby="error-operacion-importe" [attr.aria-invalid]="form.controls.nuevoImporte.touched && form.controls.nuevoImporte.invalid">
+              <small id="error-operacion-importe">Positivo, con punto decimal y hasta dos decimales. @if (form.controls.nuevoImporte.touched && form.controls.nuevoImporte.invalid) { Revisa el importe; no se redondean importes inválidos. }</small>
+            }
+            <label for="operacion-motivo">Motivo (obligatorio)</label><textarea id="operacion-motivo" formControlName="motivo" maxlength="1000" rows="3" aria-describedby="error-operacion-motivo" [attr.aria-invalid]="form.controls.motivo.touched && form.controls.motivo.invalid"></textarea>
+            <small id="error-operacion-motivo">@if (form.controls.motivo.touched && form.controls.motivo.invalid) { Indica un motivo de hasta 1000 caracteres, distinto de espacios. }</small>
+            <label class="confirmacion"><input id="operacion-confirmar" type="checkbox" formControlName="confirmar">{{ tipo === 'importe' ? 'Confirmo corregir el importe de la guía ' : 'Confirmo ANULAR la guía ' }}{{ g.numeroGuia }}.</label>
+            @if (form.controls.confirmar.touched && form.controls.confirmar.invalid) { <p class="error">Confirma expresamente la operación antes de guardar.</p> }
+          </fieldset>
+          <div class="acciones"><button type="submit" [class.peligro]="tipo === 'anulacion'" [class.primario]="tipo === 'importe'" [disabled]="guardando() || cargando() || bloqueado() || !hayCambios()">{{ guardando() ? 'Guardando…' : tipo === 'importe' ? 'Guardar' : 'Guardar anulación' }}</button><button type="button" (click)="cancelar()" [disabled]="guardando()">Cancelar</button></div>
+        </form>
+      } @else { <p role="alert">Esta guía está anulada o tu perfil no permite modificarla.</p><button type="button" (click)="cancelar()">Regresar al detalle</button> }
+    </section>
+  } @else if (!cargando()) { <button type="button" (click)="consultar()">Reintentar lectura</button><button type="button" (click)="cancelar()">Cancelar</button> }
+}
+@if (bloqueado() && !guardando()) {
+  <aside><p>Conservamos cuerpo y clave del envío original. Consultar no reenvía ni confirma la operación y no descarta una petición aún en proceso.</p>
+    <button type="button" (click)="consultar(true)" [disabled]="cargando()">Consultar guía actual sin reenviar</button>
+    @if (reintentable()) { <button type="button" (click)="guardar(true)" [disabled]="cargando()">Reintentar el mismo envío</button> }
+  </aside>
+}
+@if (actuales(); as g) {
+  <aside><h2>Estado actual consultado</h2><p>Guía {{ g.numeroGuia }} · {{ g.estado === 'ANULADA' ? 'Anulada' : 'Vigente' }}</p><p>Importe: {{ pen(g.importeVigente) }} · Saldo: {{ pen(g.saldoPendiente) }}</p>
+    <p>Esta consulta no sustituye el borrador ni el recibo de la operación.</p><button type="button" (click)="usarActuales()" [disabled]="guardando() || cargando()">Recargar formulario con estos datos</button>
+  </aside>
+}

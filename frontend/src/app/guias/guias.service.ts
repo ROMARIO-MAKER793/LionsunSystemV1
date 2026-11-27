@@ -7,6 +7,7 @@ import { ClientesService } from '../clientes/clientes.service';
 import type { GuiaCliente } from '../clientes/ficha-cliente.model';
 import type { GuiaDetalle, HistorialGuia } from './guia-detalle.model';
 import { RegistroGuia, ReciboRegistroGuia, jsonRegistroGuia } from './registro-guia.model';
+import type { CorreccionGuia, ReciboCorreccionGuia } from './correccion-guia.model';
 
 export interface ConsultaGuias { modo: 'numero' | 'cliente'; numero: string; clienteId: number | null; page: number }
 export const consultaInicial = (): ConsultaGuias => ({ modo: 'numero', numero: '', clienteId: null, page: 0 });
@@ -30,6 +31,38 @@ export class GuiasService {
   private confirmacion: { id: number; mensaje: string } | null = null;
   constructor() { this.auth.alCerrar.pipe(takeUntilDestroyed()).subscribe(() => { this.consulta = consultaInicial(); this.confirmacion = null; }); }
   puedeCrear(): boolean { return ['ADMINISTRADOR', 'VENDEDOR'].includes(this.auth.usuario()?.rol ?? ''); }
+  puedeCorregir(guia: GuiaDetalle): boolean {
+    const usuario = this.auth.usuario();
+    // Los antecedentes completos no están en el DTO. Su comprobación corresponde al servidor.
+    return this.auth.estaAutenticado() && guia.estado === 'VIGENTE' && guia.operacionAnulacionId === null &&
+      (usuario?.rol === 'ADMINISTRADOR' || (usuario?.rol === 'VENDEDOR' && usuario.id === guia.vendedorId));
+  }
+  corregir(base: GuiaDetalle, datos: Readonly<CorreccionGuia>, clave: string) {
+    return defer(() => {
+      if (!this.auth.estaAutenticado()) return throwError(() => new HttpErrorResponse({ status: 401 }));
+      if (!this.puedeCorregir(base)) return throwError(() => new HttpErrorResponse({ status: 403 }));
+      // Proyección explícita: nunca enviar cliente, número, importe, actor o estado.
+      const cuerpo: CorreccionGuia = { version: datos.version, motivo: datos.motivo };
+      if (datos.cantidadDocenas !== undefined) cuerpo.cantidadDocenas = datos.cantidadDocenas;
+      if (datos.fechaEntrega !== undefined) cuerpo.fechaEntrega = datos.fechaEntrega;
+      if (datos.observaciones !== undefined) cuerpo.observaciones = datos.observaciones;
+      return this.http.patch<ReciboCorreccionGuia>(`/api/guias/${base.id}`, cuerpo, {
+        observe: 'response', headers: { 'Idempotency-Key': clave },
+      }).pipe(map(respuesta => {
+        const r = respuesta.body, g = r?.guia;
+        if (respuesta.status !== 200 || r?.version !== 1 || !Number.isInteger(r.operacionId) || r.operacionId <= 0 ||
+            !g || !esGuia(g) || g.id !== base.id || g.clienteId !== base.clienteId || g.numeroGuia !== base.numeroGuia ||
+            g.vendedorId !== base.vendedorId || !Number.isSafeInteger(g.version) || g.version <= datos.version ||
+            g.cantidadDocenas !== (cuerpo.cantidadDocenas ?? base.cantidadDocenas) ||
+            g.fechaEntrega !== (cuerpo.fechaEntrega ?? base.fechaEntrega) ||
+            g.observaciones !== (cuerpo.observaciones === undefined ? base.observaciones : cuerpo.observaciones) || g.estado !== 'VIGENTE') {
+          throw new Error('No se pudo confirmar la corrección');
+        }
+        this.confirmacion = { id: base.id, mensaje: 'Datos de la guía corregidos. El detalle consulta su estado actual.' };
+        return r;
+      }));
+    });
+  }
   tomarConfirmacion(id: number): string {
     const mensaje = this.confirmacion?.id === id ? this.confirmacion.mensaje : '';
     this.confirmacion = null; return mensaje;

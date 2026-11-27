@@ -1,9 +1,28 @@
 <div class="acciones"><a routerLink="/app/guias">← Regresar a Guías</a><button type="button" (click)="actualizar()" [disabled]="!id() || !!aviso() || guia().cargando">Actualizar ficha</button></div>
 @if (confirmacion()) { <p role="status">{{ confirmacion() }}</p> }
+@if (resultadoOperacion(); as r) {
+  <section class="resultado-operacion" aria-label="Resultado confirmado">
+    <h2 role="status">{{ r.tipo === 'importe' ? 'Importe corregido' : 'Anulación confirmada' }}</h2>
+    <p>Operación {{ r.operacionId }} confirmada. Estos datos corresponden al momento de la operación; el estado actual se consulta nuevamente abajo.</p>
+    @for (importe of r.importes; track importe.etiqueta) { <p>{{ importe.etiqueta }}: <strong>{{ pen(importe.valor) }}</strong></p> }
+    @if (r.creditoLiberado !== null) { <p>Crédito liberado por esta operación: <strong>{{ pen(r.creditoLiberado) }}</strong>. Es del mismo cliente; no es un ingreso nuevo ni su crédito disponible total.</p> }
+    @if (r.compensaciones.length) {
+      <h3>Aplicaciones liberadas</h3><p>Orden devuelto por el servidor. Los pagos originales se conservan.</p>
+      <ol>@for (c of r.compensaciones; track c.compensacionId) { <li>Aplicación ID {{ c.aplicacionId }} · Pago ID {{ c.pagoId }}: {{ pen(c.monto) }}</li> }</ol>
+    }
+    @if (r.fechaEfectiva) { <p>Fecha efectiva: {{ r.fechaEfectiva | date:'dd/MM/yyyy' }} · Registro: {{ r.registradoEn | date:'dd/MM/yyyy HH:mm':'-0500' }} (Lima).</p> }
+    @if (r.tipo === 'anulacion') { <p>Se conservan la numeración, la guía, los pagos y el historial. No se revirtieron pagos.</p> }
+  </section>
+}
 @if (aviso()) { <p class="error" role="alert">{{ aviso() }}</p> }
 @else {
   <ng-container *ngTemplateOutlet="estado; context: { $implicit: guia(), seccion: 'guia', texto: 'guía' }" />
   @if (guia().dato; as g) {
+    @if (puedeCorregir()) { <div class="acciones"><a [routerLink]="['/app/guias', g.id, 'corregir']">Corregir datos</a></div> }
+    <div class="acciones">
+      @if (puedeOperar('importe')) { <a [routerLink]="['/app/guias', g.id, 'importe']">Corregir importe</a> }
+      @if (puedeOperar('anulacion')) { <a [routerLink]="['/app/guias', g.id, 'anular']">Anular guía</a> }
+    </div>
     <div class="identidad"><strong>Guía {{ g.numeroGuia }}</strong><span class="etiqueta">{{ g.estado === 'ANULADA' ? 'Anulada' : 'Vigente' }}</span>
       <span>Entrega: {{ g.fechaEntrega | date:'dd/MM/yyyy' }}</span>
       <a [routerLink]="['/app/clientes', g.clienteId]">{{ cliente().dato?.nombre || ('Cliente ID ' + g.clienteId) }}</a>

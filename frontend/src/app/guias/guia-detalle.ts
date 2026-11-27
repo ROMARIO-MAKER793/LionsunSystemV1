@@ -9,6 +9,8 @@ import { ClientesService, Cliente } from '../clientes/clientes.service';
 import { CreditoCliente } from '../clientes/ficha-cliente.model';
 import { GuiasService } from './guias.service';
 import { GuiaDetalle, HistorialGuia, PaginaAplicaciones } from './guia-detalle.model';
+import { OperacionesGuiaService } from './operaciones-guia.service';
+import { ResultadoGuia, TipoOperacionGuia, penExacto } from './operacion-guia.model';
 
 interface Estado<T> { dato: T | null; cargando: boolean; error: string; codigo: number }
 type Seccion = 'guia' | 'cliente' | 'credito' | 'aplicaciones' | 'historial';
@@ -17,6 +19,9 @@ const inicial = <T>(): Estado<T> => ({ dato: null, cargando: false, error: '', c
   templateUrl: './guia-detalle.html', styleUrl: './guia-detalle.css' })
 export class DetalleGuia {
   private readonly api = inject(GuiasService);
+  private readonly operaciones = inject(OperacionesGuiaService);
+  readonly resultadoOperacion = signal<ResultadoGuia | null>(null);
+  readonly pen = penExacto;
   private readonly clientesApi = inject(ClientesService);
   private readonly auth = inject(AutenticacionService);
   private readonly peticiones = new Map<Seccion, Subscription>();
@@ -40,14 +45,18 @@ export class DetalleGuia {
       this.limpiar(); const id = valor && /^[1-9]\d*$/.test(valor) ? Number(valor) : 0;
       this.id.set(Number.isSafeInteger(id) && id <= 2147483647 && id > 0 ? id : null);
       if (this.id()) this.confirmacion.set(this.api.tomarConfirmacion(this.id()!));
+      if (this.id()) this.resultadoOperacion.set(this.operaciones.tomarResultado(this.id()!));
       this.aviso.set(!this.id() ? 'El identificador de la guía no es válido.' : !this.auth.estaAutenticado() ? 'Inicia sesión para consultar la guía.' : '');
       if (!this.aviso()) this.cargar('guia');
     });
   }
   puedeVerHistorial(): boolean { return this.api.puedeVerHistorial(); }
+  puedeCorregir(): boolean { const g = this.guia().dato; return !!g && this.api.puedeCorregir(g); }
+  puedeOperar(tipo: TipoOperacionGuia): boolean { const g = this.guia().dato; return !!g && this.operaciones.permitido(tipo, g); }
   private cancelar(): void { this.peticiones.forEach(p => p.unsubscribe()); this.peticiones.clear(); }
   private limpiar(): void {
     this.confirmacion.set('');
+    this.resultadoOperacion.set(null);
     this.cancelar(); this.guia.set(inicial()); this.cliente.set(inicial()); this.credito.set(inicial()); this.aplicaciones.set(inicial()); this.historial.set(inicial());
     this.paginas.aplicaciones = 0; this.paginas.historial = 0;
   }

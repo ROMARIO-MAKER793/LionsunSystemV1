@@ -1,0 +1,46 @@
+@if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+@if (aviso()) { <p role="status">{{ aviso() }}</p> }
+@if (cargando()) { <p role="status">Consultando la guía…</p> }
+@if (base(); as g) {
+  <section>
+    <h2>Corregir datos · Guía {{ g.numeroGuia }}</h2>
+    @if (permitido()) {
+      <p class="ayuda">Solo puedes corregir docenas, fecha y observaciones. El servidor rechazará la corrección si hubo aplicaciones, incluso si ahora su neto es cero. El saldo mostrado no determina este permiso.</p>
+      <form [formGroup]="form" (ngSubmit)="guardar()" novalidate>
+        <fieldset [disabled]="guardando() || bloqueado()">
+          <label for="correccion-docenas">Cantidad de docenas</label>
+          <input id="correccion-docenas" formControlName="cantidadDocenas" inputmode="numeric" aria-describedby="correccion-error-docenas" [attr.aria-invalid]="form.controls.cantidadDocenas.touched && form.controls.cantidadDocenas.invalid">
+          <small id="correccion-error-docenas">@if (form.controls.cantidadDocenas.touched && form.controls.cantidadDocenas.invalid) { Ingresa un entero entre 1 y 2147483647. Vaciar el campo no elimina las docenas. }</small>
+          <label for="correccion-fecha">Fecha de entrega</label>
+          <input id="correccion-fecha" type="date" formControlName="fechaEntrega" aria-describedby="correccion-error-fecha" [attr.aria-invalid]="form.controls.fechaEntrega.touched && form.controls.fechaEntrega.invalid">
+          <small id="correccion-error-fecha">@if (form.controls.fechaEntrega.touched && form.controls.fechaEntrega.invalid) { Indica una fecha válida, no futura en Lima. }</small>
+          <label for="correccion-observaciones">Observaciones</label>
+          <textarea id="correccion-observaciones" formControlName="observaciones" maxlength="1000" rows="3" aria-describedby="correccion-error-observaciones"></textarea>
+          <small id="correccion-error-observaciones">Hasta 1000 caracteres. Dejar vacío elimina las observaciones actuales.</small>
+          <label for="correccion-motivo">Motivo de corrección (obligatorio)</label>
+          <textarea id="correccion-motivo" formControlName="motivo" maxlength="1000" rows="3" aria-describedby="correccion-error-motivo" [attr.aria-invalid]="form.controls.motivo.touched && form.controls.motivo.invalid"></textarea>
+          <small id="correccion-error-motivo">@if (form.controls.motivo.touched && form.controls.motivo.invalid) { Indica un motivo de hasta 1000 caracteres, distinto de espacios. }</small>
+          <label class="confirmacion"><input id="correccion-confirmar" type="checkbox" formControlName="confirmar">Confirmo corregir los datos de la guía {{ g.numeroGuia }}.</label>
+          @if (form.controls.confirmar.touched && form.controls.confirmar.invalid) { <p class="error">Confirma la corrección antes de guardar.</p> }
+        </fieldset>
+        <div class="acciones"><button class="primario" type="submit" [disabled]="guardando() || cargando() || bloqueado() || !hayCambios()">{{ guardando() ? 'Guardando…' : 'Guardar' }}</button><button type="button" (click)="cancelar()" [disabled]="guardando()">Cancelar</button></div>
+      </form>
+    } @else { <p role="alert">No tienes permiso para corregir esta guía o está anulada. Tu acceso permanece en consulta.</p><button type="button" (click)="cancelar()">Regresar al detalle</button> }
+  </section>
+} @else if (!cargando()) {
+  <p>La corrección requiere una guía vigente y un perfil autorizado. LECTOR permanece en consulta.</p>
+  <button type="button" (click)="consultar()">Reintentar lectura</button><button type="button" (click)="cancelar()">Cancelar</button>
+}
+@if (bloqueado() && !guardando()) {
+  <aside class="recuperacion">
+    <p>El borrador y el envío original se conservan. Consultar no reenvía ni confirma la operación. Una lectura tampoco descarta una solicitud todavía en proceso.</p>
+    <button type="button" (click)="consultar(true)" [disabled]="cargando()">Consultar guía actual sin reenviar</button>
+    @if (reintentable()) { <button type="button" (click)="guardar(true)" [disabled]="cargando()">Reintentar el mismo envío</button> }
+  </aside>
+}
+@if (actuales(); as g) {
+  <aside class="recuperacion"><h2>Datos actuales consultados</h2><p>Guía {{ g.numeroGuia }} · {{ g.estado === 'ANULADA' ? 'Anulada' : 'Vigente' }}</p>
+    <p>Docenas: {{ g.cantidadDocenas ?? 'Sin información' }} · Entrega: {{ g.fechaEntrega | date:'dd/MM/yyyy' }}</p><p class="texto">{{ g.observaciones || 'Sin observaciones' }}</p>
+    <p>Esta consulta no reemplaza tu borrador.</p><button type="button" (click)="usarActuales()" [disabled]="cargando() || guardando()">Recargar formulario con estos datos</button>
+  </aside>
+}
