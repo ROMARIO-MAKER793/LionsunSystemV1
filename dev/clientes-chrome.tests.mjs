@@ -3,12 +3,19 @@
 import { spawn } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
+import { simulacionFinanciera } from './guias-financieras-chrome.mjs';
 
 const gestion = process.argv.includes('--gestion');
 const registroGuias = process.argv.includes('--registro-guias');
+const correccionGuias = process.argv.includes('--correccion-guias');
+const finanzasGuias = process.argv.includes('--finanzas-guias');
+const finanzas = simulacionFinanciera();
 const probarDetalle = process.argv.includes('--detalle-guias');
 const probarGuias = process.argv.includes('--guias') || probarDetalle;
-if ([gestion, probarGuias, registroGuias].filter(Boolean).length > 1) throw new Error('Ejecutar los modos por separado.');
+if ([gestion, probarGuias, registroGuias, correccionGuias, finanzasGuias].filter(Boolean).length > 1) throw new Error('Ejecutar los modos por separado.');
+let rolCorreccion = 'ADMINISTRADOR', rechazoCorreccion = 0;
+let guiaCorreccion = { id: 9002, clienteId: 1, vendedorId: 1, numeroGuia: '008831', cantidadDocenas: 2, fechaEntrega: '2026-01-02', observaciones: 'Texto anterior', version: 7, origen: 'NUEVA', importeInicial: 100, saldoInicial: 100, importeVigente: 100, saldoPendiente: 100, estado: 'VIGENTE', operacionAnulacionId: null, fechaAnulacion: null };
+const intentosCorreccion = [];
 const guiasCreadas = new Map();
 const intentosRegistro = [];
 const guiasSimuladas = [1,2,3,4,5,6,6,6].map((clienteId, i) => ({ id: 101+i, clienteId, numeroGuia: String(970001+i), fechaEntrega: '2026-11-25', importeVigente: [100,200,150,300,120,40,60,80][i], saldoPendiente: [100,120,0,0,0,40,60,80][i], estado: 'VIGENTE' }));
@@ -70,13 +77,39 @@ try {
       if (mensaje.error) p?.reject(new Error('Chrome rechazó una orden')); else p?.resolve(mensaje.result);
     } else if (mensaje.method === 'Fetch.requestPaused') {
       const { requestId, request } = mensaje.params, url = new URL(request.url);
+      if (finanzasGuias) {
+        const respuesta = finanzas.responder(request, url);
+        if (respuesta.perderRespuesta) void comando('Fetch.failRequest', { requestId, errorReason: 'TimedOut' }).catch(() => fallos.push('Timeout financiero falló'));
+        else void comando('Fetch.fulfillRequest', { requestId, responseCode: respuesta.status, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(respuesta.body).toString('base64') }).catch(() => fallos.push('Intercepción financiera falló'));
+        return;
+      }
       peticiones.push(url.pathname + url.search);
       let status = 200, datos;
       if (request.method !== 'GET') {
         const cabecera = nombre => Object.entries(request.headers).find(([k]) => k.toLowerCase() === nombre.toLowerCase())?.[1];
         const rutaPermitida = request.method === 'POST' && url.pathname === '/api/clientes' || request.method === 'PUT' && /^\/api\/clientes\/\d+$/.test(url.pathname) || request.method === 'PATCH' && /^\/api\/clientes\/\d+\/estado$/.test(url.pathname);
         const clave = cabecera('Idempotency-Key');
-        if (registroGuias && request.method === 'POST' && url.pathname === '/api/guias') {
+        if (correccionGuias && request.method === 'PATCH' && url.pathname === '/api/guias/9002') {
+          intentosCorreccion.push({ clave, cuerpo: request.postData, token: cabecera('X-XSRF-TOKEN') });
+          const cuerpo = JSON.parse(request.postData);
+          if (!clave || cabecera('X-XSRF-TOKEN') !== tokenActual || cabecera('Authorization')) { status = 403; datos = { codigo: 'CSRF_INVALIDO' }; fallos.push('Protección de corrección ausente'); }
+          else if (rechazoCorreccion) { status = rechazoCorreccion; datos = status === 403 ? { codigo: 'CSRF_INVALIDO' } : {}; }
+          else if (rolCorreccion === 'LECTOR' || (rolCorreccion === 'VENDEDOR' && guiaCorreccion.vendedorId !== 1)) { status = 403; datos = {}; fallos.push('Escritura de perfil no autorizado'); }
+          else if (Object.keys(cuerpo).some(k => !['version', 'motivo', 'cantidadDocenas', 'fechaEntrega', 'observaciones'].includes(k))) { status = 400; datos = {}; fallos.push('Campo fuera de corrección básica'); }
+          else if (recibos.has(clave)) {
+            if (intentosCorreccion.find(i => i.clave === clave).cuerpo !== request.postData) { status = 409; datos = {}; fallos.push('Replay cambió cuerpo'); }
+            else datos = recibos.get(clave);
+          }
+          else if (cuerpo.version !== guiaCorreccion.version) { status = 409; datos = {}; }
+          else {
+            const { version, motivo, ...cambios } = cuerpo;
+            guiaCorreccion = { ...guiaCorreccion, ...cambios, version: version + 1 };
+            escrituras++; datos = { version: 1, operacionId: 1900 + escrituras, guia: { ...guiaCorreccion } }; recibos.set(clave, datos);
+            if (escrituras === 1) { void comando('Fetch.failRequest', { requestId, errorReason: 'TimedOut' }).catch(() => fallos.push('Timeout simulado falló')); return; }
+          }
+        }
+        else if (correccionGuias && request.method === 'POST' && url.pathname === '/api/auth/logout') { status = 204; datos = null; }
+        else if (registroGuias && request.method === 'POST' && url.pathname === '/api/guias') {
           intentosRegistro.push({ clave, cuerpo: request.postData });
           if (!clave || cabecera('X-XSRF-TOKEN') !== tokenActual || tokensEmitidos < 2 || cabecera('Authorization')) { status = 403; datos = { codigo: 'CSRF_INVALIDO' }; fallos.push('Protección de registro ausente'); }
           else if (recibos.has(clave)) {
@@ -110,8 +143,10 @@ try {
           }
         }
       }
-      else if (url.pathname === '/api/auth/me') datos = { id: 1, nombre: 'Usuario de prueba', username: 'fixture', rol: registroGuias ? 'VENDEDOR' : gestion ? 'ADMINISTRADOR' : 'LECTOR', activo: true };
+      else if (url.pathname === '/api/auth/me') datos = { id: 1, nombre: 'Usuario de prueba', username: 'fixture', rol: correccionGuias ? rolCorreccion : registroGuias ? 'VENDEDOR' : gestion ? 'ADMINISTRADOR' : 'LECTOR', activo: true };
       else if (url.pathname === '/api/auth/csrf') { tokenActual = 'solo-fixture-' + (++tokensEmitidos); datos = { headerName: 'X-XSRF-TOKEN', parameterName: '_csrf', token: tokenActual }; }
+      else if (correccionGuias && url.pathname === '/api/guias/9002') datos = guiaCorreccion;
+      else if (correccionGuias && url.pathname === '/api/admin/clientes/1/movimientos-guias') datos = { clienteId: 1, filtros: { guiaId: 9002 }, zonaNegocio: 'America/Lima', movimientos: { contenido: [], page: 0, size: 20, hasNext: false } };
       else if (url.pathname === '/api/guias' && (probarGuias || registroGuias)) {
         const numero = url.searchParams.get('numero');
         datos = guiasCreadas.get(numero) ?? (numero === '000012' ? guiaConCeros : guiasSimuladas.find(g => g.numeroGuia === numero));
@@ -152,7 +187,64 @@ try {
   await comando('Page.enable'); await comando('Runtime.enable');
   await comando('Fetch.enable', { patterns: [{ urlPattern: '*/api/*', requestStage: 'Request' }] });
   await comando('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-  if (registroGuias) {
+  if (finanzasGuias) {
+    await finanzas.ejecutar({ comando, evaluar, esperar, assert });
+  } else if (correccionGuias) {
+    const detalleListo = () => evaluar("!!document.querySelector('a[href=\"/app/guias/9002/corregir\"]')");
+    const formularioListo = () => evaluar("document.querySelector('#correccion-docenas')?.value !== undefined");
+    const recargarCorreccion = async () => {
+      // Page.reload responde antes de destruir el DOM anterior. Esperar el documento nuevo.
+      await evaluar('window.__recargaEnsayo=true'); await comando('Page.reload');
+      await esperar(() => evaluar("!window.__recargaEnsayo && !!document.querySelector('app-guia-detalle .identidad')"));
+    };
+    const rellenar = async (docenas = '3', observaciones = 'Texto corregido') => evaluar(`{
+      for (const [id, valor] of [['correccion-docenas',${JSON.stringify(docenas)}],['correccion-observaciones',${JSON.stringify(observaciones)}],['correccion-motivo','Corrección Chrome simulada']]) {
+        const e=document.getElementById(id); e.value=valor; e.dispatchEvent(new Event('input'));
+      }
+      const c=document.getElementById('correccion-confirmar'); if(!c.checked)c.click();
+    }`);
+    await comando('Page.navigate', { url: 'http://localhost:4200/app/guias/9002' }); await esperar(detalleListo);
+    await evaluar("document.querySelector('a[href=\"/app/guias/9002/corregir\"]').click()"); await esperar(formularioListo);
+    assert(await evaluar("document.querySelector('#correccion-docenas').value==='2' && document.querySelector('#correccion-fecha').value==='2026-01-02' && document.querySelector('#correccion-observaciones').value==='Texto anterior'"), 'Precarga incorrecta');
+    for (const width of [1280, 375, 320]) {
+      await comando('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 760 });
+      assert(await evaluar('document.documentElement.scrollWidth <= innerWidth'), 'Corrección desborda el viewport');
+    }
+    await evaluar("[...document.querySelectorAll('app-guia-correccion button')].find(b=>b.textContent.trim()==='Cancelar').click()"); await esperar(detalleListo);
+    assert(intentosCorreccion.length === 0, 'Cancelar escribió');
+    await evaluar("document.querySelector('a[href=\"/app/guias/9002/corregir\"]').click()"); await esperar(formularioListo); await rellenar();
+    await evaluar("document.querySelector('app-guia-correccion form').requestSubmit();document.querySelector('app-guia-correccion form').requestSubmit()");
+    await esperar(() => evaluar("document.querySelector('app-guia-correccion .error')?.textContent.includes('No se pudo confirmar')"));
+    assert(intentosCorreccion.length === 1 && escrituras === 1, 'Doble envío o reintento automático');
+    await evaluar("[...document.querySelectorAll('app-guia-correccion button')].find(b=>b.textContent.includes('Consultar guía actual')).click()");
+    await esperar(() => evaluar("document.querySelectorAll('app-guia-correccion aside').length===2"));
+    assert(intentosCorreccion.length === 1 && await evaluar("location.pathname.endsWith('/corregir') && document.querySelector('#correccion-docenas').value==='3'"), 'Consultar sobrescribió o reenvió');
+    await evaluar("[...document.querySelectorAll('app-guia-correccion button')].find(b=>b.textContent.includes('Reintentar el mismo')).click()"); await esperar(detalleListo);
+    assert(intentosCorreccion.length === 2 && escrituras === 1, 'Replay duplicó la corrección');
+    assert(intentosCorreccion[0].clave === intentosCorreccion[1].clave && intentosCorreccion[0].cuerpo === intentosCorreccion[1].cuerpo && intentosCorreccion[0].token !== intentosCorreccion[1].token, 'Replay alteró intento o no renovó CSRF');
+    assert(guiaCorreccion.version === 8 && JSON.parse(intentosCorreccion[0].cuerpo).fechaEntrega === undefined, 'Versión o ausencia incorrecta');
+    rolCorreccion = 'VENDEDOR'; await recargarCorreccion(); await esperar(detalleListo);
+    await evaluar("document.querySelector('a[href=\"/app/guias/9002/corregir\"]').click()"); await esperar(formularioListo); await rellenar('4', '');
+    rechazoCorreccion = 409; await evaluar("document.querySelector('app-guia-correccion form').requestSubmit()");
+    await esperar(() => evaluar("document.querySelector('app-guia-correccion .error')?.textContent.includes('antecedentes')"));
+    assert(guiaCorreccion.version === 8 && JSON.parse(intentosCorreccion.at(-1).cuerpo).observaciones === null, 'Conflicto escribió o limpieza no usa null');
+    rechazoCorreccion = 403; await evaluar("[...document.querySelectorAll('app-guia-correccion button')].find(b=>b.textContent.includes('Reintentar el mismo')).click()");
+    await esperar(() => evaluar("document.querySelector('app-guia-correccion .error')?.textContent.includes('CSRF')"));
+    rechazoCorreccion = 0; await evaluar("[...document.querySelectorAll('app-guia-correccion button')].find(b=>b.textContent.includes('Reintentar el mismo')).click()"); await esperar(detalleListo);
+    assert(escrituras === 2 && guiaCorreccion.observaciones === null && guiaCorreccion.version === 9, 'Corrección posterior incorrecta');
+    await evaluar("document.querySelector('.menu').click()"); await esperar(() => evaluar("document.querySelector('dialog')?.open"));
+    await comando('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await comando('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await esperar(() => evaluar("!!document.querySelector('dialog') && !document.querySelector('dialog').open && document.activeElement===document.querySelector('.menu')"));
+    guiaCorreccion.vendedorId = 99; await recargarCorreccion();
+    assert(!await detalleListo(), 'Vendedor ajeno recibió acción'); rolCorreccion = 'LECTOR'; await recargarCorreccion(); assert(!await detalleListo(), 'LECTOR recibió acción');
+    rolCorreccion = 'ADMINISTRADOR'; await recargarCorreccion(); await esperar(detalleListo);
+    await evaluar("document.querySelector('a[href=\"/app/guias/9002/corregir\"]').click()"); await esperar(formularioListo); await rellenar('5');
+    await evaluar("document.querySelector('.menu').click()"); await esperar(() => evaluar("document.querySelector('dialog')?.open"));
+    await evaluar("document.querySelector('dialog button.salir').click()"); await esperar(() => evaluar("location.pathname==='/login'"));
+    assert(await evaluar('localStorage.length===0 && sessionStorage.length===0'), 'Se persistió el borrador');
+    assert(fallos.length === 0, 'Fallos en HTTP simulado');
+    console.log(JSON.stringify({ resultado: 'OK', transporte: 'HTTP simulado, sin backend ni SQL', correccion_guias: true, escrituras_simuladas: escrituras, intentos_patch: intentosCorreccion.length, viewports: [1280,375,320], comprobaciones: ['precarga','cancelar sin escribir','campos omitidos','limpiar observaciones null','doble envío','respuesta perdida','consulta sin reenviar','replay misma clave y cuerpo','CSRF renovado y rechazado','409 antecedentes','roles','GET posterior','menú móvil y foco','logout','sin almacenamiento'] }));
+  } else if (registroGuias) {
     await comando('Page.navigate', { url: 'http://localhost:4200/app/guias' });
     await esperar(() => evaluar("!!document.querySelector('a[href=\"/app/guias/nueva\"]')"));
     await evaluar("document.querySelector('a[href=\"/app/guias/nueva\"]').click()");
@@ -364,7 +456,9 @@ try {
     assert(escrituras === 0, 'El ensayo de Guías realizó escrituras');
   }
   assert(fallos.length === 0, 'Se detectaron errores en la simulación');
+  if (!correccionGuias && !finanzasGuias) {
   console.log(JSON.stringify({ resultado: 'OK', transporte: 'HTTP simulado, sin backend ni SQL', gestion, guias: probarGuias, detalle_guias: probarDetalle, registro_guias: registroGuias, escrituras_simuladas: escrituras, viewports: [1280, 375, 320], comprobaciones: registroGuias ? ['cliente real de respuesta', 'inactivo no seleccionable', 'número no automático', 'ceros iniciales', 'consulta antes de guardar', 'CSRF vigente', 'timeout después de persistir en memoria', 'sin reintento automático', 'consulta sin adoptar', 'replay misma clave/cuerpo', 'un registro simulado', 'HTTP 201 y detalle', 'recarga sin POST', 'VENDEDOR sin reportes', 'sin almacenamiento'] : probarGuias ? ['sin listado general inventado', 'ceros iniciales', 'ocho guías simuladas', 'cliente real de respuesta', 'fechas y PEN', 'sin duplicados', 'vacío 404', 'selección por cliente', 'sin N+1', 'hasNext', 'regreso con búsqueda', 'menú móvil y teclado', 'sin almacenamiento', ...(probarDetalle ? ['detalle por ID', 'apertura desde cliente', 'ocho importes y saldos simulados', 'pago/aplicación/crédito separados', 'actor y registro de ajuste', 'sin escrituras en ficha'] : [])] : ['restauración de ruta', 'seis filas simuladas', 'sin duplicación inicial', 'menú superpuesto', 'teclado y foco', 'enlace móvil', 'sin desbordamiento', 'búsqueda vacía', 'limpiar búsqueda', 'ficha por ID', 'deuda y crédito independientes', 'cuatro pestañas', 'ceros iniciales', 'sin consultas repetidas al cambiar pestaña', 'regreso con filtros', 'sin almacenamiento persistente', ...(gestion ? ['alta', 'edición precargada', 'cancelación sin escritura', 'desactivación y reactivación', 'CSRF recién renovado', 'recibos y versión', 'listado actualizado'] : [])] }));
+  }
 } finally {
   if (socket?.readyState === WebSocket.OPEN) { try { await comando('Browser.close', {}, true); } catch {} socket.close(); }
   chrome.kill();
