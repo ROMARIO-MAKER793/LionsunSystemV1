@@ -11,11 +11,14 @@ import { DetalleGuia } from './guias/guia-detalle';
 import { RegistroDeGuia, registroGuiaGuard } from './guias/guia-registro';
 import { CorreccionDeGuia, correccionGuiaGuard } from './guias/guia-correccion';
 import type { OperacionDeGuia } from './guias/guia-operacion';
+import type { RegistroDeCobranza } from './cobranzas/registro-cobranza';
 
 export const routes: Routes = [
   { path: 'login', component: Login, title: 'Iniciar sesión · Lionsun' },
   { path: 'app', component: Layout, canActivate: [autenticacionGuard], children: [
     { path: '', component: Inicio, title: 'Inicio · Lionsun' },
+    { path: 'cobranzas', loadComponent: () => import('./cobranzas/cobranzas').then(m => m.Cobranzas), canActivate: [autenticacionGuard], title: 'Cobranzas · Lionsun' },
+    { path: 'cobranzas/nueva', loadComponent: () => import('./cobranzas/registro-cobranza').then(m => m.RegistroDeCobranza), canActivate: [autenticacionGuard], canDeactivate: [(c: RegistroDeCobranza) => c.puedeSalir()], title: 'Nueva cobranza · Lionsun' },
     { path: 'clientes', component: Clientes, canActivate: [autenticacionGuard], title: 'Clientes · Lionsun' },
     { path: 'clientes/nuevo', component: ClienteFormulario, canActivate: [autenticacionGuard], canDeactivate: [clienteFormularioGuard], data: { modo: 'crear' }, title: 'Nuevo cliente · Lionsun' },
     { path: 'clientes/:id/editar', component: ClienteFormulario, canActivate: [autenticacionGuard], canDeactivate: [clienteFormularioGuard], data: { modo: 'editar' }, title: 'Editar cliente · Lionsun' },

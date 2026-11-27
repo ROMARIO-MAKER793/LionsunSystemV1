@@ -1,0 +1,38 @@
+@if (puedeRegistrar()) { <p><a routerLink="/app/cobranzas/nueva">Nueva cobranza</a></p> }
+<form class="busqueda" (ngSubmit)="buscar()">
+  <label for="cobranza-cliente">Nombre del cliente<input id="cobranza-cliente" name="cliente" type="search" [(ngModel)]="nombre" autocomplete="off"></label>
+  <button type="submit">Buscar clientes</button><button type="button" (click)="limpiar()">Limpiar</button>
+</form>
+@if (buscando()) { <p role="status">Buscando clientes…</p> }
+@if (errorClientes()) { <p class="error" role="alert">{{ errorClientes() }} <button type="button" (click)="buscar(paginaClientes(), true, true)">Reintentar búsqueda</button></p> }
+@if (buscado()) {
+  <ul class="clientes" aria-label="Seleccionar cliente">@for (c of clientes(); track c.id) {
+    <li><button type="button" (click)="seleccionar(c)" [attr.aria-pressed]="cliente()?.id === c.id">{{ c.nombre }}{{ c.activo ? '' : ' · Inactivo' }}</button></li>
+  } @empty { <li>No hay clientes en esta página.</li> }</ul>
+  <div class="acciones"><button type="button" (click)="cambiarPaginaClientes(-1)" [disabled]="paginaClientes() === 0 || buscando()">Clientes anteriores</button><span>Página {{ paginaClientes() + 1 }}</span><button type="button" (click)="cambiarPaginaClientes(1)" [disabled]="clientes().length < 20 || buscando()">Clientes siguientes</button></div>
+}
+@if (cliente(); as c) {
+  <div class="acciones"><h2><a [routerLink]="['/app/clientes', c.id]">{{ c.nombre }}</a></h2><button type="button" (click)="cargar(true)" [disabled]="cargando()">Actualizar</button></div>
+} @else { <p>Busca y selecciona un cliente para consultar sus cobranzas.</p> }
+<p class="ayuda">Cada tarjeta muestra un pago original. Sus aplicaciones distribuyen ese dinero; no son ingresos nuevos. El crédito sobrante no se presenta como otro pago. No se calculan totales de páginas.</p>
+@if (cargando()) { <p role="status">Consultando cobranzas…</p> }
+@if (error()) { <p class="error" role="alert">{{ error() }} @if (cliente()) { <button type="button" (click)="cargar(true)">Reintentar cobranzas</button> }</p> }
+@if (consultado() && !filas().length) { <p role="status">No hay cobranzas en esta página del cliente.</p> }
+@for (c of filas(); track c.cobranzaId) {
+  <article class="pago">
+    <div class="acciones"><strong>{{ c.pago.codigoPago }}</strong><span>{{ c.pago.estado === 'REVERTIDO' ? 'Pago revertido' : 'Pago vigente' }}</span></div>
+    <p>Importe recibido original: <strong class="importe">{{ c.pago.monto | currency:'PEN':'S/ ':'1.2-2' }}</strong></p>
+    <p>{{ metodos[c.pago.metodoPago] }} · Pago del {{ c.pago.fechaPago | date:'dd/MM/yyyy' }}</p>
+    <p class="ayuda">Responsable: {{ c.responsable.nombre }} · Registro: {{ c.registradoEn | date:'dd/MM/yyyy HH:mm':'-0500' }} (Lima).</p>
+    @if (c.pago.reversion; as r) { <p class="reversion">Reversión efectiva {{ r.fechaEfectiva | date:'dd/MM/yyyy' }} · {{ r.actorNombre }} · {{ r.motivo }}. El importe original se conserva como antecedente, no como dinero vigente.</p> }
+    <details><summary>Aplicaciones a guías ({{ c.pago.aplicaciones.length }})</summary>
+      @for (a of c.pago.aplicaciones; track a.aplicacionId) {
+        <div class="aplicacion"><a [routerLink]="['/app/guias', a.guiaId]">Guía {{ a.numeroGuia }}</a>
+          <p>Aplicación original: {{ a.importeAplicado | currency:'PEN':'S/ ':'1.2-2' }} · Neto informado: {{ a.importeNeto | currency:'PEN':'S/ ':'1.2-2' }} · Fecha efectiva {{ a.fechaAplicacion | date:'dd/MM/yyyy' }}</p>
+          @for (comp of a.compensaciones; track comp.compensacionId) { <p>Compensación: {{ comp.importe | currency:'PEN':'S/ ':'1.2-2' }} · {{ comp.fechaEfectiva | date:'dd/MM/yyyy' }}</p> }
+        </div>
+      } @empty { <p>Este pago no tiene aplicaciones registradas.</p> }
+    </details>
+  </article>
+}
+@if (consultado()) { <div class="acciones" aria-label="Paginación de cobranzas"><button type="button" (click)="pagina(-1)" [disabled]="page() === 0 || cargando()">Anterior</button><span>Página {{ page() + 1 }}</span><button type="button" (click)="pagina(1)" [disabled]="!hasNext() || cargando()">Siguiente</button></div> }

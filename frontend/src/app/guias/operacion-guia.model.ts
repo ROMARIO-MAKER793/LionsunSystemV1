@@ -1,6 +1,6 @@
 import type { GuiaDetalle } from './guia-detalle.model';
 import { importeCanonico } from './registro-guia.model';
-import { rangoValido } from '../inicio/periodo';
+import { invalido, objeto, jsonExacto, entero, decimal, texto, fecha, instante } from '../shared/json-exacto';
 
 export type TipoOperacionGuia = 'importe' | 'anulacion';
 export type GuiaFinanciera = Omit<GuiaDetalle, 'importeInicial' | 'saldoInicial' | 'importeVigente' | 'saldoPendiente'> & {
@@ -14,44 +14,6 @@ export interface ResultadoGuia {
   creditoLiberado: string | null; fechaEfectiva: string | null; registradoEn: string | null;
 }
 
-function invalido(): never { throw new Error('Respuesta de operación inesperada'); }
-function objeto(v: unknown): Record<string, unknown> {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return invalido();
-  return v as Record<string, unknown>;
-}
-// Tokeniza strings y números JSON. Los importes nunca pasan por JSON.parse como Number.
-// Los números se marcan para distinguirlos de strings enviados por un contrato incorrecto.
-function jsonExacto(texto: string): Record<string, unknown> {
-  return objeto(JSON.parse(texto.replace(/"(?:[^"\\]|\\.)*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
-    (token, posicion: number) => {
-      if (!token.startsWith('"')) return JSON.stringify({ numeroJson: token });
-      // Un objeto recibido no puede hacerse pasar por un literal numérico marcado.
-      if (JSON.parse(token) === 'numeroJson' && /^\s*:/.test(texto.slice(posicion + token.length))) return invalido();
-      return token;
-    })));
-}
-function lexema(v: unknown): string {
-  const n = objeto(v)['numeroJson']; if (typeof n !== 'string') return invalido(); return n;
-}
-function entero(v: unknown, minimo = 1, maximo = 2147483647): number {
-  const texto = lexema(v); if (!/^\d+$/.test(texto)) return invalido();
-  const numero = Number(texto); // Solo identificadores y versiones, nunca importes.
-  if (!Number.isSafeInteger(numero) || numero < minimo || numero > maximo) return invalido(); return numero;
-}
-function decimal(v: unknown, firmado = false): string {
-  const texto = lexema(v); if (!/^-?\d+(?:\.\d+)?$/.test(texto)) return invalido();
-  const negativo = texto.startsWith('-'); const [entero, fraccion = ''] = texto.replace(/^-/, '').split('.');
-  const parte = entero.replace(/^0+(?=\d)/, ''), centavos = fraccion.replace(/0+$/, '');
-  if (parte.length > 35 || centavos.length > 2 || (negativo && !firmado)) return invalido();
-  const valor = `${parte}.${centavos.padEnd(2, '0')}`; return negativo && valor !== '0.00' ? `-${valor}` : valor;
-}
-function texto(v: unknown): string { if (typeof v !== 'string') return invalido(); return v; }
-function fecha(v: unknown): string {
-  const f = texto(v); if (!rangoValido({ desde: f, hasta: f })) return invalido(); return f;
-}
-function instante(v: unknown): string {
-  const f = texto(v); if (!/^\d{4}-\d{2}-\d{2}T.*Z$/.test(f) || !Number.isFinite(Date.parse(f))) return invalido(); return f;
-}
 function guiaDesdeObjeto(g: Record<string, unknown>): GuiaFinanciera {
   const estado = texto(g['estado']), numero = texto(g['numeroGuia']);
   if (!['VIGENTE', 'ANULADA'].includes(estado) || !/^[0-9]{6}$/.test(numero)) return invalido();

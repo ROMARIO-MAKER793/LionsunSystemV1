@@ -1,0 +1,77 @@
+@if (!api.permitido()) { <p role="alert">No tienes permiso para registrar cobranzas.</p><a routerLink="/app/cobranzas">Volver a Cobranzas</a> }
+@else {
+  @if (error()) { <p role="alert" class="error">{{ error() }}</p> }
+  @if (aviso()) { <p role="status">{{ aviso() }}</p> }
+  @if (!recibo()) {
+    <form [formGroup]="form" (ngSubmit)="guardar()">
+      <fieldset [disabled]="bloqueado()"><legend>Datos del pago</legend>
+        @if (cliente(); as c) {
+          <p class="cliente-elegido"><strong>{{ c.nombre }}</strong> · {{ c.activo ? 'Activo' : 'Inactivo' }} <button type="button" (click)="cambiarCliente()">Cambiar cliente</button></p>
+          @if (!c.activo) { <p>Este cliente puede pagar deudas. Si el pago solo genera crédito, el backend exige ADMINISTRADOR.</p> }
+        } @else {
+          <label for="pago-cliente">Buscar cliente por nombre</label>
+          <div class="acciones"><input id="pago-cliente" type="search" [formControl]="busqueda" autocomplete="off"><button type="button" (click)="buscarClientes()">Buscar clientes</button></div>
+          @if (buscando()) { <p role="status">Buscando clientes…</p> }
+          @if (errorClientes()) { <p role="alert" class="error">{{ errorClientes() }} <button type="button" (click)="buscarClientes(paginaClientes(), true)">Reintentar búsqueda</button></p> }
+          <ul class="clientes">@for (c of clientes(); track c.id) { <li><button type="button" (click)="seleccionar(c)">{{ c.nombre }}{{ c.activo ? '' : ' · Inactivo' }}</button></li> }</ul>
+          @if (clientesBuscados()) {
+            @if (!clientes().length) { <p>No hay coincidencias en esta página.</p> }
+            <div class="acciones"><button type="button" (click)="paginarClientes(-1)" [disabled]="paginaClientes() === 0 || buscando()">Clientes anteriores</button><span>Página {{ paginaClientes() + 1 }}</span><button type="button" (click)="paginarClientes(1)" [disabled]="clientes().length < 20 || buscando()">Clientes siguientes</button></div>
+          }
+        }
+        <label for="pago-monto">Importe recibido (PEN)</label><input id="pago-monto" type="text" inputmode="decimal" formControlName="monto" aria-describedby="pago-monto-ayuda" [attr.aria-invalid]="form.controls.monto.touched && form.controls.monto.invalid">
+        <small id="pago-monto-ayuda">Positivo, con punto y hasta dos decimales. Máximo S/ 99999999999999999.99. No se redondean importes inválidos.</small>
+        <label for="pago-metodo">Método de pago</label><select id="pago-metodo" formControlName="metodoPago">@for (m of metodos; track m[0]) { <option [value]="m[0]">{{ m[1] }}</option> }</select>
+        <label for="pago-fecha">Fecha efectiva del pago</label><input id="pago-fecha" type="date" formControlName="fechaPago" [max]="hoy()" [attr.aria-invalid]="form.controls.fechaPago.touched && form.controls.fechaPago.invalid">
+        <small>No puede ser futura. Las aplicaciones se registran con la fecha actual en Lima.</small>
+        <label for="pago-modo">Distribución</label><select id="pago-modo" formControlName="modoDistribucion" (change)="cambiarModo()"><option value="FIFO">FIFO: guías pendientes más antiguas</option><option value="GUIA">Priorizar una guía</option></select>
+        <p>El servidor decide las aplicaciones. El dinero que exceda la deuda queda como crédito nuevo; el crédito anterior no se aplica.</p>
+        @if (form.controls.modoDistribucion.value === 'GUIA') {
+          <p>Primero se atiende la guía seleccionada. Si sobra dinero, el backend puede distribuirlo a otras guías pendientes y generar crédito. Esta modalidad no limita todo el pago a una sola guía.</p>
+          @if (!cliente()) { <p>Selecciona un cliente para consultar sus guías.</p> }
+          @if (cargandoGuias()) { <p role="status">Consultando guías…</p> }
+          @if (errorGuias()) { <p role="alert" class="error">{{ errorGuias() }} <button type="button" (click)="cargarGuias()">Reintentar guías</button></p> }
+          <ul class="guias">@for (g of guias(); track g.id) { <li><button type="button" [disabled]="!guiaValida(g)" [attr.aria-pressed]="guia()?.id === g.id" (click)="elegirGuia(g.id)">Guía {{ g.numeroGuia }} · Importe {{ pen(g.importeVigente) }} · Saldo {{ pen(g.saldoPendiente) }} · {{ g.estado }}</button></li> }</ul>
+          @if (cliente() && !cargandoGuias() && !errorGuias()) {
+            @if (!guias().length) { <p>No hay guías en esta página.</p> }
+            <div class="acciones"><button type="button" (click)="paginarGuias(-1)" [disabled]="paginaGuias() === 0">Guías anteriores</button><span>Página {{ paginaGuias() + 1 }}</span><button type="button" (click)="paginarGuias(1)" [disabled]="!masGuias()">Guías siguientes</button></div>
+          }
+          @if (guia(); as g) { <p class="guia-elegida">Prioridad: guía {{ g.numeroGuia }} del cliente seleccionado.</p> }
+        }
+        <label for="pago-referencia">Referencia (opcional)</label><input id="pago-referencia" type="text" formControlName="referencia" maxlength="100">
+        <label for="pago-observaciones">Observaciones (opcional)</label><textarea id="pago-observaciones" formControlName="observaciones" maxlength="1000" rows="3"></textarea>
+        <label class="confirmacion"><input id="pago-confirmar" type="checkbox" formControlName="confirmar">Confirmo el cliente, importe, método, fecha y distribución. Guardar registrará dinero recibido.</label>
+      </fieldset>
+      <div class="acciones"><button type="submit" [disabled]="bloqueado() || guardando() || consultando() || cargandoCredito() || cargandoGuias()">Guardar cobranza</button><button type="button" (click)="cancelar()" [disabled]="guardando()">Cancelar</button></div>
+    </form>
+  }
+  @if (guardando()) { <p role="status">Esperando confirmación del servidor. No vuelvas a enviar el pago.</p> }
+  @if (bloqueado() && !recibo() && !guardando()) {
+    <p>Conservamos el cuerpo y la clave de este intento en memoria. Los campos están inmovilizados. Consultar no reenvía el pago; encontrar uno parecido no demuestra que sea este intento.</p>
+    <div class="acciones"><button type="button" (click)="consultar()" [disabled]="consultando() || cargandoCredito() || cargandoGuias()">Consultar sin reenviar</button>
+      @if (reintentable()) { <button type="button" (click)="guardar(true)" [disabled]="consultando() || cargandoCredito() || cargandoGuias()">Reintentar mismo envío</button> }
+      @if (codigo() === 403 || codigo() === 409) { <button type="button" (click)="editarRechazado()" [disabled]="consultando()">Editar tras rechazo</button> }
+    </div>
+  }
+  @if (recibo(); as r) {
+    <section class="recibo" aria-label="Recibo confirmado"><h2>Cobranza confirmada</h2><p>Recibo del registro original; consulta debajo el estado vigente.</p>
+      <p>Cliente: {{ cliente()?.nombre }} · Cobranza {{ r.cobranzaId }} · {{ r.codigoPago }}</p>
+      <p>Dinero recibido: <strong>{{ pen(r.monto) }}</strong> · {{ etiquetasMetodo[r.metodoPago] }} · {{ r.fechaPago | date:'dd/MM/yyyy' }}</p>
+      <p>Aplicado en este registro: {{ pen(r.importeTotalAplicado) }} · Crédito nuevo generado: {{ pen(r.creditoGenerado) }}.</p>
+      <p>Las aplicaciones y el crédito nuevo son destinos del mismo dinero recibido; no son nuevos ingresos.</p>
+      <ul>@for (a of r.aplicaciones; track a.aplicacionId) { <li><a [routerLink]="['/app/guias', a.guiaId]">Consultar guía {{ a.guiaId }}</a> · Aplicado {{ pen(a.importeAplicado) }} · Saldo tras el registro {{ pen(a.saldoPendiente) }}</li> } @empty { <li>Sin aplicaciones: el recibo informa el crédito generado.</li> }</ul>
+      <p>Fecha de aplicación: {{ r.fechaAplicacion | date:'dd/MM/yyyy' }}. Los saldos de este recibo no representan cambios posteriores.</p>
+    </section>
+    <div class="acciones"><button type="button" (click)="consultar()" [disabled]="consultando() || cargandoCredito() || cargandoGuias()">Consultar estado actual</button><a routerLink="/app/cobranzas">Volver a Cobranzas</a></div>
+  }
+  @if (cliente()) {
+    @if (creditoAnterior(); as anterior) { <p>Crédito disponible consultado antes del intento: {{ pen(anterior) }}. No se ha aplicado con este formulario.</p> }
+    @if (cargandoCredito()) { <p role="status">Consultando crédito…</p> }
+    @if (creditoActual(); as actual) { <p>Crédito total disponible en la última consulta GET: {{ pen(actual) }}. No equivale al crédito nuevo del recibo.</p> }
+    @if (errorCredito()) { <p role="alert" class="error">{{ errorCredito() }} <button type="button" (click)="cargarCredito()" [disabled]="guardando()">Consultar crédito</button></p> }
+  }
+  @if (consultando()) { <p role="status">Consultando estado sin reenviar…</p> }
+  @if (errorConsulta()) { <p role="alert" class="error">{{ errorConsulta() }}</p> }
+  @if (estadoActual()) { <p role="status">Estado actual del pago confirmado: {{ estadoActual() }}.</p> }
+  @if (!recibo() && consultaHecha()) { <section aria-label="Evidencia de consulta"><h2>Pagos recientes del cliente</h2><p>Esta primera página no confirma ni descarta el intento pendiente.</p><ul>@for (p of recientes(); track p.cobranzaId) { <li>{{ p.codigoPago }} · {{ pen(p.monto) }} · {{ p.fechaPago | date:'dd/MM/yyyy' }} · {{ p.estado }}</li> } @empty { <li>No hay pagos en esta página. Esto no descarta un registro todavía en proceso.</li> }</ul></section> }
+}

@@ -18,7 +18,7 @@ export class Layout {
       /^\/app\/clientes\/\d+\/editar$/.test(this.router.url) ? 'Editar cliente' :
       /^\/app\/clientes\/\d+\/estado$/.test(this.router.url) ? 'Estado del cliente' :
       this.router.url.startsWith('/app/clientes/') ? 'Ficha de cliente' :
-      this.router.url.startsWith('/app/clientes') ? 'Clientes' : 'Inicio'), startWith('Inicio')));
+      this.router.url.startsWith('/app/clientes') ? 'Clientes' : this.router.url === '/app/cobranzas/nueva' ? 'Nueva cobranza' : this.router.url.startsWith('/app/cobranzas') ? 'Cobranzas' : 'Inicio'), startWith('Inicio')));
   readonly menuAbierto = signal(false);
   readonly saliendo = signal(false);
   readonly errorSalida = signal('');
