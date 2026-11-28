@@ -12,6 +12,16 @@ import com.lionsun.operaciones.service.ReporteCobranzasService;
 @RequiredArgsConstructor
 public class ReporteCobranzasController {
     private final ReporteCobranzasService service;
+    @GetMapping(value="/api/admin/reportes/cobranzas/exportacion",produces="text/csv;charset=UTF-8")
+    public org.springframework.http.ResponseEntity<byte[]> exportar(
+            @RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate desde,
+            @RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate hasta,
+            @RequestParam(required=false) Integer clienteId, @RequestParam(required=false) MetodoPago metodoPago,
+            @RequestParam(required=false) Integer cobradorId) {
+        var csv=service.exportar(desde,hasta,clienteId,metodoPago,cobradorId);
+        return org.springframework.http.ResponseEntity.ok().header("Content-Disposition","attachment; filename=\"cobranzas-"+desde+"-"+hasta+".csv\"")
+            .header("Cache-Control","no-store").header("X-Export-Rows",Integer.toString(csv.filas())).contentLength(csv.contenido().length).body(csv.contenido());
+    }
     @GetMapping("/api/admin/reportes/cobranzas")
     public ReporteCobranzasResponse obtener(
             @RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate desde,

@@ -37,6 +37,15 @@ import static org.junit.jupiter.api.Assertions.*;
 @Isolated("Un solo SQL Server efimero")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ReporteCobranzasIT {
+    @Test void exportacionCsvContrato() throws Exception {
+        var r=get("/api/admin/reportes/cobranzas/exportacion?"+OCT,"admin.fc");
+        assertEquals(200,r.statusCode());
+        assertTrue(r.headers().firstValue("Content-Type").orElse("").startsWith("text/csv"));
+        assertTrue(r.body().startsWith("\uFEFFFecha efectiva;"));
+        assertEquals("4",r.headers().firstValue("X-Export-Rows").orElseThrow());
+        assertTrue(r.headers().firstValue("Content-Disposition").orElse("").startsWith("attachment;"));
+        assertEquals(400,get("/api/admin/reportes/cobranzas/exportacion?desde=2025-10-01&hasta=2025-11-01","admin.fc").statusCode());
+    }
     private MSSQLServerContainer sql;
     private ConfigurableApplicationContext context;
     private String capability;

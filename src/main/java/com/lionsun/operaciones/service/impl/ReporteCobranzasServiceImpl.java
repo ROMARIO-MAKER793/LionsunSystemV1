@@ -22,6 +22,23 @@ public class ReporteCobranzasServiceImpl implements ReporteCobranzasService {
     private final ReporteCobranzasRepository reporte;
     private final PlatformTransactionManager transacciones;
     private final Clock clock;
+    @Override
+    @PreAuthorize("hasRole('ADMINISTRADOR')")
+    public ArchivoCsv exportar(LocalDate desde, LocalDate hasta, Integer clienteId, MetodoPago metodoPago, Integer cobradorId) {
+        validar(desde,hasta,clienteId,cobradorId,0,20);
+        if(java.time.temporal.ChronoUnit.DAYS.between(desde,hasta)>=31)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Máximo 31 días inclusivos");
+        var eventos=snapshot(()->{
+            var t=totales(reporte.totales(desde,hasta,clienteId,metodoPago,cobradorId));
+            long cantidad=Math.addExact(t.cantidadIngresos(),t.cantidadReversiones());
+            if(cantidad>1000) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"La exportación supera 1000 movimientos; reduce los filtros");
+            var filas=reporte.eventos(desde,hasta,clienteId,metodoPago,cobradorId,0,1001);
+            if(filas.size()!=cantidad) throw inconsistencia();
+            return filas.stream().map(this::evento).toList();
+        });
+        // La lectura ya terminó: no depende de la velocidad de descarga del cliente.
+        return new ArchivoCsv(CsvCobranzas.generar(eventos),eventos.size());
+    }
     private static final TransactionDefinition SNAPSHOT = new TransactionDefinition() {
         @Override public int getIsolationLevel() { return 4096; }
         @Override public boolean isReadOnly() { return true; }

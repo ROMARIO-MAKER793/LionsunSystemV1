@@ -11,11 +11,19 @@ import { Periodo, rangoPeriodo, rangoValido } from '../inicio/periodo';
 import { penExacto } from '../guias/operacion-guia.model';
 import { ReportesNav } from './reportes-nav';
 import { IngresosService } from './ingresos.service';
+import { ExportarCobranzas } from './exportar-cobranzas';
 import { ConsultaIngresos, Persona, ReporteIngresos, VistaIngresos } from './ingresos.model';
 
 @Component({ selector: 'app-ingresos', imports: [FormsModule, RouterLink, DatePipe, ReportesNav],
   templateUrl: './ingresos.html', styleUrls: ['./deudas.css', './ingresos.css'] })
 export class ReporteDeIngresos implements OnDestroy {
+  readonly csv=inject(ExportarCobranzas);
+  readonly exportando=signal(false);readonly errorCsv=signal('');private descarga?:Subscription;
+  exportar(){
+    if(this.exportando()||!this.csv.permitido()||this.pendiente()||!this.aplicado||!this.reporte())return;
+    const c={...this.aplicado};this.errorCsv.set('');this.exportando.set(true);
+    this.descarga=this.csv.obtener(c).pipe(finalize(()=>this.exportando.set(false))).subscribe({next:b=>{try{this.csv.descargar(b,`cobranzas-${c.desde}-${c.hasta}.csv`);}catch{this.errorCsv.set('El navegador no pudo iniciar la descarga. Vuelve a intentarlo explícitamente.');}},error:e=>this.errorCsv.set(e instanceof HttpErrorResponse&&e.status===422?'Más de 1.000 movimientos. Reduce los filtros.':e instanceof HttpErrorResponse&&e.status===400?'La exportación admite como máximo 31 días inclusivos.':e instanceof HttpErrorResponse&&e.status===403?'No tienes permiso para exportar.':'No se pudo descargar un CSV completo. Vuelve a intentarlo explícitamente.')});
+  }
   readonly api = inject(IngresosService);
   private readonly clientesApi = inject(ClientesService);
   private readonly auth = inject(AutenticacionService);
@@ -54,6 +62,7 @@ export class ReporteDeIngresos implements OnDestroy {
   }
   editarFechas(): void { this.periodo = 'personalizado'; this.editarFiltros(); }
   editarFiltros(): void {
+    this.descarga?.unsubscribe();this.errorCsv.set('');
     this.consulta?.unsubscribe(); this.reporte.set(null); this.error.set(''); this.pendiente.set(true);
   }
   consultar(vista = this.vista): void {
@@ -70,6 +79,7 @@ export class ReporteDeIngresos implements OnDestroy {
   }
   cambiarPagina(page: number): void { if (this.aplicado && !this.pendiente()) this.cargar({ ...this.aplicado, page }); }
   private cargar(c: ConsultaIngresos): void {
+    this.descarga?.unsubscribe();this.errorCsv.set('');
     if (!this.api.permitido()) return;
     this.consulta?.unsubscribe(); this.aplicado = { ...c }; this.reporte.set(null); this.error.set(''); this.pendiente.set(false); this.cargando.set(true);
     this.consulta = this.api.consultar(c).pipe(finalize(() => this.cargando.set(false))).subscribe({
@@ -111,6 +121,7 @@ export class ReporteDeIngresos implements OnDestroy {
     return 'No se pudo interpretar el reporte. Actualiza para consultar nuevamente.';
   }
   private limpiarEstado(): void {
+    this.descarga?.unsubscribe();this.errorCsv.set('');
     this.consulta?.unsubscribe(); this.consultaClientes?.unsubscribe(); this.reporte.set(null); this.clientes.set([]); this.seleccionado.set(null); this.cobrador.set(null);
     this.aplicado = undefined; this.error.set(''); this.errorBusqueda.set(''); this.nombre = ''; this.nombreConsultado = ''; this.pageBusqueda = 0;
     this.busquedaRealizada.set(false); this.siguienteBusqueda.set(false); this.pendiente.set(false); this.metodo = ''; this.periodo = 'mes'; this.rango = rangoPeriodo('mes'); this.vista = 'MOVIMIENTOS';

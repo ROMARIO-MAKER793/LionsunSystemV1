@@ -3,6 +3,10 @@
 } @else {
   <app-reportes-nav />
   <h2>Ingresos y cobranzas</h2>
+  @if (csv.permitido()) {
+    <div class="acciones"><button type="button" (click)="exportar()" [disabled]="exportando() || pendiente() || cargando() || !reporte()">{{ exportando() ? 'Exportando…' : 'Exportar CSV' }}</button><span>Filtros aplicados · máximo 31 días inclusivos y 1.000 movimientos. Incluye todas las filas admitidas, no solo esta página.</span></div>
+    @if (errorCsv()) { <p role="alert">{{ errorCsv() }}</p> }
+  }
   <p>Pagos y reversiones por su fecha efectiva en Lima. Las aplicaciones y el uso de crédito no son ingresos nuevos.</p>
   <form class="filtros" (ngSubmit)="consultar()" novalidate>
     <label for="ingresos-periodo">Período<select id="ingresos-periodo" name="periodo" [(ngModel)]="periodo" (ngModelChange)="cambiarPeriodo()"><option value="hoy">Hoy</option><option value="ayer">Ayer</option><option value="semana">Últimos 7 días</option><option value="mes">Este mes</option><option value="personalizado">Personalizado</option></select></label>
