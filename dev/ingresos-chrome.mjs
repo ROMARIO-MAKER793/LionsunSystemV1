@@ -16,6 +16,10 @@ export function simulacionIngresos() {
   function responder(r,u) {
     const path=u.pathname;peticiones.push({metodo:r.method,path,query:u.search});
     if(r.method==='GET'&&path.startsWith('/api/admin/reportes/cobranzas')) {
+      if(path.endsWith('/exportacion')) {
+        const csv='\uFEFFFecha efectiva;Tipo;Cliente ID;Cliente;Método;Cobrador ID;Cobrador;Pago ID;Código pago;Cobranza ID;Importe original PEN;Efecto PEN;Estado actual;Fecha pago original;Operación ID;Actor ID;Actor;Registro UTC;Referencia\r\n';
+        return {status:200,body:csv,headers:[{name:'Content-Type',value:'text/csv;charset=UTF-8'},{name:'Content-Disposition',value:'attachment; filename="cobranzas.csv"'},{name:'X-Export-Rows',value:'0'}]};
+      }
       if(siguienteError){const status=siguienteError;siguienteError=0;return devolver({},status);}
       const desde=u.searchParams.get('desde'),hasta=u.searchParams.get('hasta'),metodo=u.searchParams.get('metodoPago'),cobrador=u.searchParams.get('cobradorId'),id=u.searchParams.get('clienteId'),agruparPor=u.searchParams.get('agruparPor'),page=Number(u.searchParams.get('page'));
       if([...u.searchParams.keys()].some(k=>!['desde','hasta','metodoPago','clienteId','cobradorId','agruparPor','page','size'].includes(k)))fallos.push('Filtro inventado');
@@ -45,6 +49,13 @@ export function simulacionIngresos() {
     const input=(id,value)=>evaluar(`{const e=document.getElementById(${JSON.stringify(id)});e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input'));}`);
     const rango=async(desde,hasta)=>{await input('ingresos-desde',desde);await input('ingresos-hasta',hasta);await click('Consultar');};
     await rango('2026-11-01','2026-11-30');await esperar(()=>evaluar("document.querySelector('.resumen')?.textContent.includes('S/ 160.00')"));
+    if(process.argv.includes('--csv')) {
+      await evaluar("window.csvCapturados=[];URL.createObjectURL=b=>{window.csvCapturados.push(b);return 'blob:simulado'};URL.revokeObjectURL=()=>{};HTMLAnchorElement.prototype.click=function(){if(!this.download)throw Error('Enlace inesperado')}");
+      for(const width of [1280,375,320]){await comando('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<760});assert(await evaluar('document.documentElement.scrollWidth<=innerWidth'),'CSV desborda');}
+      await click('Exportar CSV');await esperar(()=>evaluar('window.csvCapturados.length===1'));
+      assert(await evaluar("window.csvCapturados[0].arrayBuffer().then(b=>new Uint8Array(b)[0]===239)"),'CSV sin BOM');
+      console.log(JSON.stringify({resultado:'OK',csv:true,descargas_simuladas:1,viewports:[1280,375,320]}));
+    }
     assert(await evaluar("document.querySelectorAll('app-ingresos tbody tr').length===20"),'Primera página incorrecta');
     await click('Siguiente');await esperar(()=>evaluar("document.querySelectorAll('app-ingresos tbody tr').length===5"));
     assert(await evaluar("document.querySelector('.resumen').textContent.includes('S/ 220.00') && document.querySelector('.resumen').textContent.includes('S/ 160.00')"),'Se sumó una página');
