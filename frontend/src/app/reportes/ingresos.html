@@ -1,0 +1,72 @@
+@if (!api.permitido()) {
+  <p role="alert">No tienes permiso para consultar reportes de ingresos.</p>
+} @else {
+  <app-reportes-nav />
+  <h2>Ingresos y cobranzas</h2>
+  <p>Pagos y reversiones por su fecha efectiva en Lima. Las aplicaciones y el uso de crédito no son ingresos nuevos.</p>
+  <form class="filtros" (ngSubmit)="consultar()" novalidate>
+    <label for="ingresos-periodo">Período<select id="ingresos-periodo" name="periodo" [(ngModel)]="periodo" (ngModelChange)="cambiarPeriodo()"><option value="hoy">Hoy</option><option value="ayer">Ayer</option><option value="semana">Últimos 7 días</option><option value="mes">Este mes</option><option value="personalizado">Personalizado</option></select></label>
+    <label for="ingresos-desde">Desde<input id="ingresos-desde" name="desde" type="date" [(ngModel)]="rango.desde" (ngModelChange)="editarFechas()" required></label>
+    <label for="ingresos-hasta">Hasta<input id="ingresos-hasta" name="hasta" type="date" [(ngModel)]="rango.hasta" (ngModelChange)="editarFechas()" required></label>
+    <label for="ingresos-metodo">Método de pago<select id="ingresos-metodo" name="metodo" [(ngModel)]="metodo" (ngModelChange)="editarFiltros()"><option value="">Todos</option>@for (m of metodos; track m[0]) { <option [value]="m[0]">{{ m[1] }}</option> }</select></label>
+    <button type="submit" [disabled]="cargando()">Consultar</button>
+    <button type="button" [disabled]="cargando()" (click)="actualizar()">Actualizar</button>
+    <button type="button" (click)="limpiar()">Limpiar filtros</button>
+  </form>
+  <details class="busqueda-cliente"><summary>Filtrar por cliente</summary>
+    <form class="filtros" (ngSubmit)="buscar()"><label for="ingresos-cliente">Nombre del cliente<input id="ingresos-cliente" name="nombre" [(ngModel)]="nombre" (ngModelChange)="cambiarNombre()" maxlength="120" autocomplete="off"></label><button type="submit" [disabled]="buscando()">{{ buscando() ? 'Buscando…' : 'Buscar cliente' }}</button></form>
+    @if (errorBusqueda()) { <p role="alert">{{ errorBusqueda() }}</p> }
+    @if (busquedaRealizada() && !buscando() && !errorBusqueda()) {
+      <ul class="clientes">@for (c of clientes(); track c.id) { <li><button type="button" (click)="seleccionar(c)">{{ c.nombre }} · {{ c.documento ?? 'Sin documento' }}{{ c.activo ? '' : ' · Inactivo' }}</button></li> } @empty { <li>Sin clientes para ese nombre.</li> }</ul>
+      <div class="acciones"><button type="button" [disabled]="pageBusqueda === 0" (click)="buscar(pageBusqueda - 1)">Clientes anteriores</button><span>Página {{ pageBusqueda + 1 }}</span><button type="button" [disabled]="!siguienteBusqueda()" (click)="buscar(pageBusqueda + 1)">Más clientes</button></div>
+    }
+  </details>
+  <div class="acciones alcance">
+    <span>{{ seleccionado() ? 'Cliente: ' + seleccionado()!.nombre : 'Todos los clientes' }}</span>
+    @if (seleccionado()) { <button type="button" (click)="quitarCliente()">Quitar cliente</button> }
+    @if (cobrador(); as c) { <span>Cobrador: {{ c.nombre }}</span><button type="button" (click)="quitarCobrador()">Quitar cobrador</button> }
+  </div>
+  <div class="acciones vistas" role="group" aria-label="Desglose de ingresos">
+    <button type="button" [attr.aria-pressed]="vista === 'MOVIMIENTOS'" (click)="consultar('MOVIMIENTOS')">Movimientos</button>
+    <button type="button" [attr.aria-pressed]="vista === 'METODO'" (click)="consultar('METODO')">Por método</button>
+    <button type="button" [attr.aria-pressed]="vista === 'COBRADOR'" (click)="consultar('COBRADOR')">Por cobrador</button>
+  </div>
+  @if (pendiente()) { <p role="status">Filtros modificados. Pulsa Consultar para aplicarlos.</p> }
+  @if (cargando()) { <p role="status">Consultando ingresos…</p> }
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (reporte(); as r) {
+    <p class="periodo-aplicado">Período consultado: <time>{{ r.periodo.desde }}</time> al <time>{{ r.periodo.hasta }}</time> · {{ r.zonaNegocio }} · PEN</p>
+    <dl class="resumen">
+      <div><dt>Pagos recibidos</dt><dd>{{ pen(r.totales.bruto) }}</dd></div>
+      <div><dt>Reversiones efectivas</dt><dd>{{ pen(r.totales.reversiones) }}</dd></div>
+      <div><dt>Ingreso neto</dt><dd>{{ pen(r.totales.neto) }}</dd></div>
+      <div><dt>Cantidad de ingresos de pago</dt><dd>{{ r.totales.cantidadIngresos }}</dd></div>
+      <div><dt>Cantidad de reversiones</dt><dd>{{ r.totales.cantidadReversiones }}</dd></div>
+    </dl>
+    @if (r.vista === 'MOVIMIENTOS') {
+      <h3>Movimientos del período</h3>
+      <div class="tabla" role="region" aria-label="Movimientos de ingresos" tabindex="0"><table><thead><tr><th scope="col">Fecha efectiva</th><th scope="col">Movimiento</th><th scope="col">Pago y cliente</th><th scope="col">Método</th><th scope="col">Cobrador</th><th scope="col">Efecto en el período</th><th scope="col">Estado actual del pago</th></tr></thead><tbody>
+        @for (e of r.movimientos.contenido; track e.tipo + ':' + e.referenciaId) {
+          <tr><td>{{ e.fechaEfectiva }}</td><td>{{ e.tipo === 'INGRESO_PAGO' ? 'Ingreso original' : 'Reversión' }}</td>
+            <td>{{ e.codigoPago }}<small><a [routerLink]="['/app/clientes', e.cliente.id]">{{ e.cliente.nombre }}</a></small>
+              <details><summary>Ver detalle</summary><dl><dt>Importe original</dt><dd>{{ pen(e.montoOriginal) }}</dd><dt>Fecha del pago original</dt><dd>{{ e.fechaPagoOriginal }}</dd><dt>Cobranza</dt><dd>{{ e.cobranzaId }}</dd><dt>{{ e.tipo === 'INGRESO_PAGO' ? 'Registró el ingreso' : 'Registró la reversión' }}</dt><dd>{{ e.actor.nombre }}</dd>@if (e.referenciaExterna) { <dt>Referencia</dt><dd>{{ e.referenciaExterna }}</dd> }</dl></details>
+            </td><td>{{ etiquetasMetodo[e.metodoPago] }}</td><td>{{ e.cobrador.nombre }}</td><td>{{ pen(e.importeNeto) }}</td><td>{{ e.estadoPagoActual === 'VIGENTE' ? 'Vigente' : 'Revertido' }}</td></tr>
+        } @empty { <tr><td colspan="7">Sin movimientos para este período y filtros.</td></tr> }
+      </tbody></table></div>
+    } @else {
+      <h3>{{ r.vista === 'METODO' ? 'Desglose por método de pago' : 'Desglose por cobrador' }}</h3>
+      @if (r.vista === 'COBRADOR') { <p>El cobrador es quien registró la cobranza. El administrador que revierte un pago puede ser otra persona.</p> }
+      <div class="tabla" role="region" aria-label="Agrupaciones de ingresos" tabindex="0"><table><thead><tr><th scope="col">{{ r.vista === 'METODO' ? 'Método de pago' : 'Cobrador' }}</th><th scope="col">Pagos recibidos</th><th scope="col">Reversiones</th><th scope="col">Neto</th><th scope="col">Ingresos de pago</th><th scope="col">Reversiones</th>@if (r.vista === 'COBRADOR') { <th scope="col">Consulta</th> }</tr></thead><tbody>
+        @for (g of r.grupos.contenido; track g.metodoPago ?? g.cobrador!.id) {
+          <tr><th scope="row">{{ g.metodoPago ? etiquetasMetodo[g.metodoPago] : g.cobrador!.nombre }}</th><td>{{ pen(g.totales.bruto) }}</td><td>{{ pen(g.totales.reversiones) }}</td><td>{{ pen(g.totales.neto) }}</td><td>{{ g.totales.cantidadIngresos }}</td><td>{{ g.totales.cantidadReversiones }}</td>
+            @if (g.cobrador; as c) { <td><button type="button" (click)="filtrarCobrador(c)" [attr.aria-label]="'Filtrar por cobrador ' + c.nombre">Filtrar por cobrador</button></td> }
+          </tr>
+        } @empty { <tr><td [attr.colspan]="r.vista === 'COBRADOR' ? 7 : 6">Sin agrupaciones para este período y filtros.</td></tr> }
+      </tbody></table></div>
+    }
+    @if (pagina(); as p) {
+      <div class="acciones paginacion" aria-label="Paginación del reporte"><button type="button" [disabled]="p.page === 0" (click)="cambiarPagina(p.page - 1)">Anterior</button><span>{{ p.totalPaginas === 0 ? 'Sin páginas' : 'Página ' + (p.page + 1) + ' de ' + p.totalPaginas }} · {{ p.totalElementos }} {{ r.vista === 'MOVIMIENTOS' ? 'movimientos' : 'grupos' }}</span><button type="button" [disabled]="!p.hasNext" (click)="cambiarPagina(p.page + 1)">Siguiente</button></div>
+    }
+    <p class="consulta">Consultado: {{ r.consultadoEn | date:'dd/MM/yyyy HH:mm':'-0500' }} (Lima).</p>
+  }
+}

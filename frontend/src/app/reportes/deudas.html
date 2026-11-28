@@ -1,0 +1,76 @@
+@if (!api.permitido()) {
+  <p role="alert">No tienes permiso para consultar reportes de deudas.</p>
+} @else {
+  <app-reportes-nav />
+  <h2>Deudas y antigüedad</h2>
+  <p>Deuda vigente por fecha de entrega. El crédito disponible se muestra por separado y no se descuenta de la deuda.</p>
+  <form class="filtros" (ngSubmit)="buscar()">
+    <label for="reporte-cliente">Buscar cliente por nombre
+      <input id="reporte-cliente" name="nombre" [(ngModel)]="nombre" (ngModelChange)="cambiarNombre()" maxlength="120" autocomplete="off">
+    </label>
+    <button type="submit" [disabled]="buscando()">{{ buscando() ? 'Buscando…' : 'Buscar cliente' }}</button>
+  </form>
+  @if (errorBusqueda()) { <p role="alert">{{ errorBusqueda() }}</p> }
+  @if (busquedaRealizada() && !buscando() && !errorBusqueda()) {
+    <ul class="clientes">@for (c of clientes(); track c.id) {
+      <li><button type="button" (click)="seleccionar(c)">{{ c.nombre }} · {{ c.documento ?? 'Sin documento' }}{{ c.activo ? '' : ' · Inactivo' }}</button></li>
+    } @empty { <li>Sin clientes para ese nombre.</li> }</ul>
+    <div class="acciones"><button type="button" [disabled]="pageBusqueda === 0" (click)="buscar(pageBusqueda - 1)">Clientes anteriores</button>
+      <span>Página {{ pageBusqueda + 1 }}</span><button type="button" [disabled]="!siguienteBusqueda()" (click)="buscar(pageBusqueda + 1)">Más clientes</button></div>
+  }
+  <p class="alcance">{{ seleccionado() ? 'Cliente: ' + seleccionado()!.nombre : 'Todos los clientes deudores' }}</p>
+  <div class="acciones">
+    <label for="reporte-orden">Ordenar por <select id="reporte-orden" [(ngModel)]="orden" (ngModelChange)="cambiarOrden()"><option value="ANTIGUEDAD">Mayor antigüedad</option><option value="DEUDA">Mayor deuda</option></select></label>
+    <button type="button" (click)="actualizar()" [disabled]="cargando()">Actualizar</button>
+    <button type="button" (click)="limpiar()">Limpiar filtros</button>
+  </div>
+  @if (cargando()) { <p role="status">Consultando deudas…</p> }
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (reporte(); as r) {
+    <p>Consulta: <time>{{ r.fechaConsulta }}</time> · {{ r.zonaNegocio }}</p>
+    <dl class="resumen">
+      <div><dt>Deuda vigente {{ r.filtros.clienteId === null ? 'global' : 'del cliente' }}</dt><dd>{{ pen(r.totales.deudaPendienteTotal) }}</dd></div>
+      <div><dt>Clientes deudores</dt><dd>{{ r.totales.cantidadClientesDeudores }}</dd></div>
+      <div><dt>Guías pendientes</dt><dd>{{ r.totales.cantidadGuiasPendientes }}</dd></div>
+      <div><dt>Crédito disponible de los deudores incluidos</dt><dd>{{ pen(r.totales.creditoDisponibleClientesDeudores) }}</dd></div>
+    </dl>
+    <h3>Antigüedad de la deuda</h3>
+    <dl class="tramos">@for (t of r.totales.tramos; track t.tramo) {
+      <div><dt>{{ etiquetas[t.tramo] }}</dt><dd>{{ pen(t.importePendiente) }}<small>{{ t.cantidadGuiasPendientes }} guías pendientes</small></dd></div>
+    }</dl>
+    <h3>Clientes deudores</h3>
+    <div class="tabla" role="region" aria-label="Clientes deudores" tabindex="0">
+      <table><thead><tr><th scope="col">Cliente</th><th scope="col">Deuda pendiente</th><th scope="col">Guías pendientes</th><th scope="col">Crédito disponible</th><th scope="col">Entrega más antigua</th><th scope="col">Antigüedad máxima</th><th scope="col">Consulta</th></tr></thead><tbody>
+        @for (c of r.clientes.contenido; track c.clienteId) {
+          <tr><th scope="row"><a [routerLink]="['/app/clientes', c.clienteId]">{{ c.nombre }}</a>@if (!c.activo) { <small>Inactivo</small> }</th>
+            <td>{{ pen(c.deudaPendienteTotal) }}</td><td>{{ c.cantidadGuiasPendientes }}</td><td>{{ pen(c.creditoDisponible) }}</td>
+            <td>{{ c.fechaEntregaPendienteMasAntigua ?? 'Sin pendientes' }}</td><td>{{ c.diasAntiguedadMaxima === null ? 'Sin pendientes' : c.diasAntiguedadMaxima + ' días' }}</td>
+            <td><button type="button" (click)="verGuias(c)" [attr.aria-label]="'Ver guías pendientes de ' + c.nombre">Ver guías pendientes</button></td></tr>
+        } @empty { <tr><td colspan="7">Sin clientes deudores en esta página.</td></tr> }
+      </tbody></table>
+    </div>
+    <div class="acciones" aria-label="Paginación de deudores">
+      <button type="button" [disabled]="r.clientes.page === 0" (click)="actualizar(r.clientes.page - 1)">Anterior</button>
+      <span>Página {{ r.clientes.page + 1 }} · {{ r.clientes.totalPaginas }} páginas · {{ r.clientes.totalElementos }} clientes</span>
+      <button type="button" [disabled]="!r.clientes.hasNext" (click)="actualizar(r.clientes.page + 1)">Siguiente</button>
+    </div>
+  }
+  @if (clienteDetalle(); as c) {
+    <section aria-labelledby="titulo-guias" class="detalle">
+      <h3 id="titulo-guias">Guías pendientes de {{ c.nombre }}</h3>
+      <div class="acciones"><button type="button" [disabled]="cargandoGuias()" (click)="verGuias(c, pageGuias)">Actualizar guías</button><button type="button" (click)="cerrarDetalle()">Cerrar guías</button></div>
+      @if (cargandoGuias()) { <p role="status">Consultando guías…</p> }
+      @if (errorGuias()) { <p role="alert">{{ errorGuias() }}</p> }
+      @if (detalle(); as d) {
+        <p>Consulta de guías: {{ d.fechaConsulta }} · {{ d.zonaNegocio }}. Deuda del cliente: {{ pen(d.resumenCliente.deudaPendienteTotal) }}. Crédito disponible: {{ pen(d.resumenCliente.creditoDisponible) }}.</p>
+        <p>Esta consulta es independiente del resumen anterior. Actualiza el reporte para consultar cambios recientes.</p>
+        <div class="tabla" role="region" aria-label="Guías pendientes" tabindex="0"><table><thead><tr><th scope="col">Guía</th><th scope="col">Entrega</th><th scope="col">Importe vigente</th><th scope="col">Aplicado neto</th><th scope="col">Saldo pendiente</th><th scope="col">Días de antigüedad</th><th scope="col">Tramo</th></tr></thead><tbody>
+          @for (g of d.guias.contenido; track g.id) {
+            <tr><th scope="row"><a [routerLink]="['/app/guias', g.id]">{{ g.numeroGuia }}</a></th><td>{{ g.fechaEntrega }}</td><td>{{ pen(g.importeVigente) }}</td><td>{{ pen(g.aplicadoNeto) }}</td><td>{{ pen(g.saldoPendiente) }}</td><td>{{ g.diasAntiguedad }}</td><td>{{ etiquetas[g.tramo] }}</td></tr>
+          } @empty { <tr><td colspan="7">Sin guías pendientes en esta página.</td></tr> }
+        </tbody></table></div>
+        <div class="acciones" aria-label="Paginación de guías"><button type="button" [disabled]="d.guias.page === 0" (click)="verGuias(c, d.guias.page - 1)">Guías anteriores</button><span>Página {{ d.guias.page + 1 }} · {{ d.guias.totalPaginas }} páginas · {{ d.guias.totalElementos }} guías</span><button type="button" [disabled]="!d.guias.hasNext" (click)="verGuias(c, d.guias.page + 1)">Guías siguientes</button></div>
+      }
+    </section>
+  }
+}

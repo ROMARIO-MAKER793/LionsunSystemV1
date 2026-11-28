@@ -167,9 +167,9 @@ describe('Inicio integrado con autenticación real y HTTP simulado', () => {
     expect(anteriores.every(r => r.cancelled)).toBe(true);
     fixture.detectChanges(); expect(fixture.nativeElement.querySelector('.tarjetas')).toBeNull();
   });
-  it('LECTOR ve Inicio, Clientes, Guías y Reportes pendiente en la navegación', async () => {
+  it('LECTOR ve Inicio, Clientes, Guías y Reportes habilitado en la navegación', async () => {
     entrar('LECTOR'); const harness = await RouterTestingHarness.create('/app'); responder(); harness.detectChanges();
-    expect(harness.routeNativeElement?.querySelectorAll('nav button[disabled]').length).toBe(1);
+    expect(harness.routeNativeElement?.querySelectorAll('nav button[disabled]').length).toBe(0);
     expect(harness.routeNativeElement?.querySelector('nav')?.textContent).toContain('Reportes');
   });
   it('ofrece cinco botones directos, sin selector duplicado, y Fechas no consulta hasta aplicar', () => {

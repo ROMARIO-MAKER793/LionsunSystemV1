@@ -21,7 +21,7 @@
     <a routerLink="/app/guias" routerLinkActive="actual" ariaCurrentWhenActive="page" (click)="cerrarMenu()">Guías</a>
     <a routerLink="/app/cobranzas" routerLinkActive="actual" ariaCurrentWhenActive="page" (click)="cerrarMenu()">Cobranzas</a>
     @if (auth.usuario()?.rol === 'ADMINISTRADOR' || auth.usuario()?.rol === 'LECTOR') {
-      <button disabled>Reportes <small>Pendiente</small></button>
+      <a routerLink="/app/reportes" routerLinkActive="actual" ariaCurrentWhenActive="page" (click)="cerrarMenu()">Reportes</a>
     }
   </nav>
   <div class="cuenta"><strong>{{ auth.usuario()?.nombre }}</strong><span>{{ auth.usuario()?.rol }}</span>
