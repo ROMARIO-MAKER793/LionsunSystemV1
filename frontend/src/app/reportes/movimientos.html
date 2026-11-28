@@ -1,0 +1,29 @@
+@if (!api.permitido()) { <p role="alert">No tienes permiso para consultar movimientos administrativos.</p> } @else {
+  <app-reportes-nav /><h2>Movimientos y auditoría</h2>
+  <p>Ajustes de obligación de guías por cliente. No es un historial completo de pagos ni de auditoría técnica.</p>
+  <form class="filtros" (ngSubmit)="buscar()"><label for="mov-cliente">Cliente<input id="mov-cliente" name="nombre" [(ngModel)]="nombre" (ngModelChange)="editarNombre()" maxlength="120" autocomplete="off"></label><button [disabled]="buscando()">Buscar cliente</button><button type="button" (click)="limpiar()">Limpiar</button></form>
+  @if (buscando()) { <p role="status">Buscando clientes…</p> }
+  @if (errorBusqueda()) { <p role="alert">{{ errorBusqueda() }}</p> }
+  @if (busquedaRealizada() && !buscando() && !errorBusqueda()) {
+    <ul class="clientes">@for (c of clientes(); track c.id) { <li><button type="button" (click)="seleccionar(c)">{{ c.nombre }} · {{ c.documento ?? 'Sin documento' }}{{ c.activo ? '' : ' · Inactivo' }}</button></li> } @empty { <li>Sin clientes para ese nombre.</li> }</ul>
+    <div class="acciones"><button [disabled]="pageClientes === 0" (click)="buscar(pageClientes - 1)">Clientes anteriores</button><span>Página {{ pageClientes + 1 }}</span><button [disabled]="!masClientes()" (click)="buscar(pageClientes + 1)">Más clientes</button></div>
+  }
+  @if (cliente(); as c) {
+    <h3>{{ c.nombre }}</h3><div class="acciones"><a [routerLink]="['/app/clientes',c.id]">Ficha del cliente: pagos, crédito y compensaciones</a><a routerLink="/app/reportes/ingresos">Ingresos y reversiones por período</a></div>
+    <form class="filtros" (ngSubmit)="filtrarGuia()"><label for="mov-guia">Número físico de guía<input id="mov-guia" name="numero" [(ngModel)]="numero" (ngModelChange)="editarNumero()" maxlength="6" inputmode="numeric" autocomplete="off"></label><button [disabled]="filtrando()">Filtrar guía</button><button type="button" (click)="quitarGuia()">Todas las guías</button><button type="button" (click)="actualizar(historial()?.movimientos?.page ?? 0)" [disabled]="cargando() || filtrando()">Actualizar</button></form>
+    <p>Filtro aplicado: {{ guia() ? 'Guía ' + guia()!.numero : 'Todas las guías del cliente' }}</p>
+    @if (filtrando()) { <p role="status">Comprobando guía…</p> }
+    @if (cargando()) { <p role="status">Consultando movimientos…</p> }
+    @if (error()) { <p role="alert">{{ error() }}</p> }
+    @if (historial(); as h) {
+      <div class="tabla" role="region" aria-label="Ajustes de guías" tabindex="0"><table><thead><tr><th scope="col">Guía</th><th scope="col">Movimiento</th><th scope="col">Monto del ajuste</th><th scope="col">Variación de obligación</th><th scope="col">Fecha efectiva</th><th scope="col">Responsable</th><th scope="col">Registro (Lima)</th><th scope="col">Detalle</th></tr></thead><tbody>
+        @for (m of h.movimientos.contenido; track m.ajusteId) {
+          <tr><th scope="row"><a [routerLink]="['/app/guias',m.guiaId]">{{ m.numeroGuia }}</a></th><td>{{ tipos[m.tipo] }}</td><td>{{ pen(m.monto) }}</td><td>{{ pen(m.variacionObligacion) }}</td><td>{{ m.fechaEfectiva }}</td><td>{{ m.actor.nombre }}</td><td>{{ m.registradoEn | date:'dd/MM/yyyy HH:mm:ss':'-0500' }}</td><td><details><summary>Ver detalle</summary><p>Motivo: {{ m.motivo ?? 'No informado' }}</p><p>Operación {{ m.operacionId }} · {{ m.tipoOperacion }}</p><p>Secuencia {{ m.secuencia }}</p></details></td></tr>
+        } @empty { <tr><td colspan="8">Sin ajustes para este cliente y filtro.</td></tr> }
+      </tbody></table></div>
+      <div class="acciones"><button [disabled]="h.movimientos.page === 0" (click)="actualizar(h.movimientos.page - 1)">Anterior</button><span>{{ h.movimientos.totalElementos }} ajustes · {{ h.movimientos.totalPaginas }} páginas · Página {{ h.movimientos.page + 1 }}</span><button [disabled]="!h.movimientos.hasNext" (click)="actualizar(h.movimientos.page + 1)">Siguiente</button></div>
+      <p>Consultado: {{ h.consultadoEn | date:'dd/MM/yyyy HH:mm:ss':'-0500' }} · {{ h.zonaNegocio }}</p>
+    }
+    <details><summary>Alcance de esta consulta</summary><p>Incluye creación, correcciones monetarias y anulación. No incluye correcciones básicas, compensaciones, pagos, reversiones ni uso de crédito. La ficha del cliente y el reporte de ingresos ofrecen sus consultas específicas.</p><p>El monto y la variación no son saldos ni ingresos. Los importes anterior y posterior y los snapshots de auditoría no están disponibles en esta API.</p><p>Fecha efectiva: fecha comercial del ajuste. Registro: momento técnico de la operación.</p></details>
+  } @else { <p>Selecciona un cliente para consultar sus movimientos.</p> }
+}
