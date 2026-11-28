@@ -1,4 +1,5 @@
 @if (puedeRegistrar()) { <p><a routerLink="/app/cobranzas/nueva">Nueva cobranza</a></p> }
+@if (puedeRegistrar()) { <p><a class="accion-credito" routerLink="/app/cobranzas/aplicar-credito">Aplicar crédito existente</a></p> }
 <form class="busqueda" (ngSubmit)="buscar()">
   <label for="cobranza-cliente">Nombre del cliente<input id="cobranza-cliente" name="cliente" type="search" [(ngModel)]="nombre" autocomplete="off"></label>
   <button type="submit">Buscar clientes</button><button type="button" (click)="limpiar()">Limpiar</button>
@@ -20,6 +21,7 @@
 @if (consultado() && !filas().length) { <p role="status">No hay cobranzas en esta página del cliente.</p> }
 @for (c of filas(); track c.cobranzaId) {
   <article class="pago">
+    @if(puedeRevertir() && c.pago.estado === 'VIGENTE'){<p><a [routerLink]="['/app/cobranzas',c.cobranzaId,'revertir']">Revertir pago completo</a></p>}
     <div class="acciones"><strong>{{ c.pago.codigoPago }}</strong><span>{{ c.pago.estado === 'REVERTIDO' ? 'Pago revertido' : 'Pago vigente' }}</span></div>
     <p>Importe recibido original: <strong class="importe">{{ c.pago.monto | currency:'PEN':'S/ ':'1.2-2' }}</strong></p>
     <p>{{ metodos[c.pago.metodoPago] }} · Pago del {{ c.pago.fechaPago | date:'dd/MM/yyyy' }}</p>

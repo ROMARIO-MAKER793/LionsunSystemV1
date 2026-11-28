@@ -12,12 +12,16 @@ import { RegistroDeGuia, registroGuiaGuard } from './guias/guia-registro';
 import { CorreccionDeGuia, correccionGuiaGuard } from './guias/guia-correccion';
 import type { OperacionDeGuia } from './guias/guia-operacion';
 import type { RegistroDeCobranza } from './cobranzas/registro-cobranza';
+import type { AplicacionDeCredito } from './cobranzas/aplicacion-credito';
+import type { ReversionDePago } from './cobranzas/reversion-pago';
 
 export const routes: Routes = [
   { path: 'login', component: Login, title: 'Iniciar sesión · Lionsun' },
   { path: 'app', component: Layout, canActivate: [autenticacionGuard], children: [
     { path: '', component: Inicio, title: 'Inicio · Lionsun' },
     { path: 'cobranzas', loadComponent: () => import('./cobranzas/cobranzas').then(m => m.Cobranzas), canActivate: [autenticacionGuard], title: 'Cobranzas · Lionsun' },
+    { path: 'cobranzas/:id/revertir', loadComponent: () => import('./cobranzas/reversion-pago').then(m => m.ReversionDePago), canActivate: [autenticacionGuard], canDeactivate: [(c: ReversionDePago) => c.puedeSalir()], title: 'Revertir pago · Lionsun' },
+    { path: 'cobranzas/aplicar-credito', loadComponent: () => import('./cobranzas/aplicacion-credito').then(m => m.AplicacionDeCredito), canActivate: [autenticacionGuard], canDeactivate: [(c: AplicacionDeCredito) => c.puedeSalir()], title: 'Aplicar crédito existente · Lionsun' },
     { path: 'cobranzas/nueva', loadComponent: () => import('./cobranzas/registro-cobranza').then(m => m.RegistroDeCobranza), canActivate: [autenticacionGuard], canDeactivate: [(c: RegistroDeCobranza) => c.puedeSalir()], title: 'Nueva cobranza · Lionsun' },
     { path: 'clientes', component: Clientes, canActivate: [autenticacionGuard], title: 'Clientes · Lionsun' },
     { path: 'clientes/nuevo', component: ClienteFormulario, canActivate: [autenticacionGuard], canDeactivate: [clienteFormularioGuard], data: { modo: 'crear' }, title: 'Nuevo cliente · Lionsun' },

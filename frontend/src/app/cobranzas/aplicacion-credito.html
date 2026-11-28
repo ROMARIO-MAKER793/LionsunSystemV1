@@ -1,0 +1,28 @@
+@if (!api.permitido()) { <p role="alert">No tienes permiso para aplicar crédito.</p><a routerLink="/app/cobranzas">Volver</a> } @else {
+<p>Usa dinero recibido anteriormente. Esta operación no registra un pago ni un ingreso nuevo.</p>
+@if(error()){<p class="error" role="alert">{{error()}}</p>}
+@if(errorLectura()){<p class="error" role="alert">{{errorLectura()}}</p>}
+@if(aviso()){<p role="status">{{aviso()}}</p>}
+@if(!recibo()){
+<form [formGroup]="form" (ngSubmit)="guardar()"><fieldset [disabled]="bloqueado()"><legend>Aplicar crédito existente</legend>
+<label for="credito-cliente">Buscar cliente</label><div class="acciones"><input id="credito-cliente" [formControl]="nombre" type="search"><button type="button" (click)="buscar()" [disabled]="buscando()">Buscar</button></div>
+@if(buscando()){<p role="status">Buscando…</p>}
+<ul class="clientes">@for(c of clientes();track c.id){<li><button type="button" (click)="seleccionar(c)">{{c.nombre}}{{c.activo?'':' · Inactivo'}}</button></li>}</ul>
+<div class="acciones"><button type="button" [disabled]="paginaClientes()===0" (click)="buscar(paginaClientes()-1)">Clientes anteriores</button><button type="button" [disabled]="clientes().length<20" (click)="buscar(paginaClientes()+1)">Clientes siguientes</button></div>
+@if(cliente();as c){<p>Cliente seleccionado: <strong>{{c.nombre}}</strong></p>}
+@if(cargando()){<p role="status">Consultando guías…</p>}
+<ul class="guias">@for(g of guias();track g.id){<li><button type="button" [disabled]="!valida(g)" [attr.aria-pressed]="guia()?.id===g.id" (click)="elegir(g.id)">{{guia()?.id===g.id?'✓ Seleccionada':'Seleccionar guía'}} {{g.numeroGuia}} · Importe {{pen(g.importeVigente)}} · Deuda {{pen(g.saldoPendiente)}} · {{g.estado}}</button></li>} @empty {<li>No hay guías para mostrar en esta página.</li>}</ul>
+<div class="acciones"><button type="button" (click)="paginar(-1)" [disabled]="page()===0||cargando()">Guías anteriores</button><span>Página {{page()+1}}</span><button type="button" (click)="paginar(1)" [disabled]="!hasNext()||cargando()">Guías siguientes</button></div>
+<label for="credito-monto">Crédito a utilizar (PEN)</label><input id="credito-monto" type="text" inputmode="decimal" formControlName="monto"><small>Importe positivo, punto y hasta dos decimales; sin redondeos.</small>
+<label for="credito-motivo">Motivo obligatorio</label><textarea id="credito-motivo" formControlName="motivo" maxlength="1000"></textarea>
+<label class="confirmacion"><input id="credito-confirmar" type="checkbox" formControlName="confirmar">Confirmo utilizar {{form.controls.monto.value||'el importe indicado'}} PEN del crédito de {{cliente()?.nombre||'un cliente seleccionado'}} para la guía {{guia()?.numeroGuia||'que debo seleccionar'}}.</label>
+</fieldset><div class="acciones"><button type="submit" [disabled]="bloqueado()||guardando()||consultando()||cargando()">Aplicar crédito</button><button type="button" [disabled]="guardando()" (click)="cancelar()">Cancelar</button></div></form>
+}
+@if(guardando()){<p role="status">Esperando confirmación…</p>}
+@if(cliente()) {<button type="button" (click)="consultar()" [disabled]="guardando()||consultando()||cargando()">Consultar estado sin reenviar</button>}
+@if(bloqueado()&&!recibo()&&reintentable()){<button type="button" (click)="guardar(true)" [disabled]="guardando()||consultando()||cargando()">Reintentar mismo intento</button>}
+@if(consultando()){<p role="status">Consultando crédito…</p>}
+@if(credito();as c){<p>Crédito disponible en última consulta: <strong>{{pen(c)}}</strong></p>}
+@if(saldoActual();as s){<p>Saldo vigente de la guía consultada: {{pen(s)}}</p>}
+@if(recibo();as r){<section class="recibo"><h2>Aplicación confirmada</h2><p>{{cliente()?.nombre}} · Guía {{guia()?.numeroGuia}} · Operación {{r.operacionId}}</p><p>Crédito utilizado: {{pen(r.monto)}}. No es un pago nuevo ni un ingreso nuevo.</p><p>Al confirmar: crédito restante {{pen(r.creditoRestante)}} · saldo guía {{pen(r.saldoGuia)}}. Consulta arriba los valores vigentes.</p><ul>@for(a of r.aplicaciones;track a.aplicacionId){<li>Aplicación {{a.aplicacionId}} desde {{a.codigoPago}}: {{pen(a.importeAplicado)}}</li>}</ul></section><a routerLink="/app/cobranzas">Volver a Cobranzas</a>}
+}

@@ -34,6 +34,7 @@ export class Cobranzas {
   readonly hasNext = signal(false);
   readonly metodos: Record<string, string> = { EFECTIVO: 'Efectivo', YAPE: 'Yape', PLIN: 'Plin', TRANSFERENCIA_BCP: 'Transferencia BCP' };
   puedeRegistrar(): boolean { return this.auth.estaAutenticado() && ['ADMINISTRADOR', 'VENDEDOR'].includes(this.auth.usuario()?.rol ?? ''); }
+  puedeRevertir(): boolean { return this.auth.estaAutenticado() && this.auth.usuario()?.rol === 'ADMINISTRADOR'; }
   constructor() {
     inject(DestroyRef).onDestroy(() => this.cancelar());
     this.auth.alCerrar.pipe(takeUntilDestroyed()).subscribe(() => { this.limpiar(); this.error.set('La sesión terminó. Inicia sesión nuevamente.'); });

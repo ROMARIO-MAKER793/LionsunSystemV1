@@ -1,0 +1,26 @@
+@if(!api.permitido()){<p role="alert">Solo ADMINISTRADOR puede revertir pagos.</p><a routerLink="/app/cobranzas">Volver a Cobranzas</a>}@else{
+<h2>Reversión administrativa del pago</h2>
+@if(error()){<p class="error" role="alert">{{error()}}</p>}
+@if(errorConsulta()){<p class="error" role="alert">{{errorConsulta()}}</p>}
+@if(aviso()){<p role="status">{{aviso()}}</p>}
+@if(cargando()){<p role="status">Consultando pago…</p>}
+@if(base();as b){
+<section aria-label="Pago seleccionado"><p>Cliente: <strong>{{b.cliente}}</strong> · Cobranza {{b.cobranzaId}}</p><p>Pago <strong>{{b.codigo}}</strong> · ID {{b.pagoId}} · Importe original <strong>{{pen(b.monto)}}</strong></p><p>{{b.metodo}} · {{b.fecha|date:'dd/MM/yyyy'}}</p></section>
+<p>Se revertirá el pago completo. El servidor compensará sus aplicaciones netas, incluidas las realizadas con crédito reutilizado. Puede reabrirse deuda en las guías y dejará de estar disponible el crédito de este pago.</p>
+<p>El pago y su historial se conservan. Esta acción no anula las guías ni registra otro ingreso.</p>
+@if(!recibo()){
+<form [formGroup]="form" (ngSubmit)="guardar()"><fieldset [disabled]="bloqueado()"><legend>Confirmar reversión completa</legend>
+<label for="reversion-motivo">Motivo obligatorio</label><textarea id="reversion-motivo" formControlName="motivo" rows="3" maxlength="1000"></textarea>
+<label class="confirmacion"><input id="reversion-confirmar" type="checkbox" formControlName="confirmar">Confirmo revertir íntegramente {{b.codigo}} por {{pen(b.monto)}} del cliente {{b.cliente}}.</label>
+</fieldset><div class="acciones"><button type="submit" [disabled]="guardando()||cargando()||bloqueado()||actual()?.estado!=='VIGENTE'">Revertir pago completo</button><button type="button" (click)="cancelar()" [disabled]="guardando()">Cancelar</button></div></form>
+}
+}
+@if(guardando()){<p role="status">Esperando confirmación de la reversión…</p>}
+<div class="acciones"><button type="button" (click)="consultar()" [disabled]="guardando()||cargando()">Consultar estado sin reenviar</button>
+@if(reintentable()&&!recibo()){<button type="button" (click)="guardar(true)" [disabled]="guardando()||cargando()">Reintentar mismo intento</button>}</div>
+@if(actual();as p){<p role="status">Estado actual consultado: <strong>{{p.estado}}</strong>. Esta lectura no reemplaza el recibo de una operación.</p>}
+@if(recibo();as r){<section class="recibo"><h2>Reversión confirmada</h2><p>Operación {{r.operacionId}} · Reversión {{r.reversionId}} · Importe revertido {{pen(r.monto)}}</p><p>Fecha efectiva {{r.fecha|date:'dd/MM/yyyy'}}. Recibo de la operación original; los saldos pueden cambiar después.</p>
+<ul>@for(a of r.aplicaciones;track a.compensacionId){<li>Aplicación {{a.aplicacionId}} · Compensación {{a.compensacionId}} · <a [routerLink]="['/app/guias',a.guiaId]">Guía ID {{a.guiaId}}</a>: compensado {{pen(a.monto)}}, saldo tras reversión {{pen(a.saldo)}}.</li>}@empty{<li>No hubo aplicaciones netas que compensar. El pago se revirtió íntegramente.</li>}</ul></section><a routerLink="/app/cobranzas">Volver a Cobranzas</a>}
+@if(credito();as c){<p>Crédito total disponible en última consulta: {{pen(c)}}.</p>}
+@if(guias().length){<details><summary>Primera página de guías actuales del cliente</summary><ul>@for(g of guias();track g.id){<li><a [routerLink]="['/app/guias',g.id]">Guía {{g.numeroGuia}}</a> · Saldo consultado {{pen(g.saldoPendiente)}} · {{g.estado}}</li>}</ul><p>Esta página no representa necesariamente todas las guías afectadas.</p></details>}
+}
