@@ -9,6 +9,9 @@ import { simulacionCredito } from './credito-chrome.mjs';
 import { simulacionReversion } from './reversion-chrome.mjs';
 import { simulacionDeudas } from './deudas-chrome.mjs';
 import { simulacionIngresos } from './ingresos-chrome.mjs';
+import { simulacionMovimientos } from './movimientos-chrome.mjs';
+const probarMovimientos=process.argv.includes('--movimientos');
+const movimientosSimulados=simulacionMovimientos();
 const probarIngresos=process.argv.includes('--ingresos');
 const ingresosSimulados=simulacionIngresos();
 const probarDeudas=process.argv.includes('--deudas');
@@ -28,7 +31,7 @@ const finanzasGuias = process.argv.includes('--finanzas-guias');
 const finanzas = simulacionFinanciera();
 const probarDetalle = process.argv.includes('--detalle-guias');
 const probarGuias = process.argv.includes('--guias') || probarDetalle;
-if ([gestion, probarGuias, registroGuias, correccionGuias, finanzasGuias, probarCobranzas, registroCobranzas, creditoExistente, reversionPagos, probarDeudas, probarIngresos].filter(Boolean).length > 1) throw new Error('Ejecutar los modos por separado.');
+if ([gestion, probarGuias, registroGuias, correccionGuias, finanzasGuias, probarCobranzas, registroCobranzas, creditoExistente, reversionPagos, probarDeudas, probarIngresos, probarMovimientos].filter(Boolean).length > 1) throw new Error('Ejecutar los modos por separado.');
 let rolCorreccion = 'ADMINISTRADOR', rechazoCorreccion = 0;
 let guiaCorreccion = { id: 9002, clienteId: 1, vendedorId: 1, numeroGuia: '008831', cantidadDocenas: 2, fechaEntrega: '2026-01-02', observaciones: 'Texto anterior', version: 7, origen: 'NUEVA', importeInicial: 100, saldoInicial: 100, importeVigente: 100, saldoPendiente: 100, estado: 'VIGENTE', operacionAnulacionId: null, fechaAnulacion: null };
 const intentosCorreccion = [];
@@ -93,6 +96,7 @@ try {
       if (mensaje.error) p?.reject(new Error('Chrome rechazó una orden')); else p?.resolve(mensaje.result);
     } else if (mensaje.method === 'Fetch.requestPaused') {
       const { requestId, request } = mensaje.params, url = new URL(request.url);
+      if(probarMovimientos){const r=movimientosSimulados.responder(request,url);void comando('Fetch.fulfillRequest',{requestId,responseCode:r.status,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(r.body).toString('base64')}).catch(()=>fallos.push('Intercepción movimientos falló'));return;}
       if(probarIngresos){const r=ingresosSimulados.responder(request,url);void comando('Fetch.fulfillRequest',{requestId,responseCode:r.status,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(r.body).toString('base64')}).catch(()=>fallos.push('Intercepción ingresos falló'));return;}
       if(probarDeudas){const r=deudasSimuladas.responder(request,url);void comando('Fetch.fulfillRequest',{requestId,responseCode:r.status,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(r.body).toString('base64')}).catch(()=>fallos.push('Intercepción deudas falló'));return;}
       if(reversionPagos){const r=reversionSimulada.responder(request,url);void comando(r.perderRespuesta?'Fetch.failRequest':'Fetch.fulfillRequest',r.perderRespuesta?{requestId,errorReason:'TimedOut'}:{requestId,responseCode:r.status,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(r.body).toString('base64')}).catch(()=>fallos.push('Intercepción reversión falló'));return;}
@@ -213,7 +217,9 @@ try {
   await comando('Page.enable'); await comando('Runtime.enable');
   await comando('Fetch.enable', { patterns: [{ urlPattern: '*/api/*', requestStage: 'Request' }] });
   await comando('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-  if (probarIngresos) {
+  if (probarMovimientos) {
+    await movimientosSimulados.ejecutar({comando,evaluar,esperar,assert});
+  } else if (probarIngresos) {
     await ingresosSimulados.ejecutar({comando,evaluar,esperar,assert});
   } else if (probarDeudas) {
     await deudasSimuladas.ejecutar({comando,evaluar,esperar,assert});
@@ -519,7 +525,7 @@ try {
     assert(escrituras === 0, 'El ensayo de Guías realizó escrituras');
   }
   assert(fallos.length === 0, 'Se detectaron errores en la simulación');
-  if (!correccionGuias && !finanzasGuias && !probarCobranzas && !registroCobranzas && !creditoExistente && !reversionPagos && !probarDeudas && !probarIngresos) {
+  if (!correccionGuias && !finanzasGuias && !probarCobranzas && !registroCobranzas && !creditoExistente && !reversionPagos && !probarDeudas && !probarIngresos && !probarMovimientos) {
   console.log(JSON.stringify({ resultado: 'OK', transporte: 'HTTP simulado, sin backend ni SQL', gestion, guias: probarGuias, detalle_guias: probarDetalle, registro_guias: registroGuias, escrituras_simuladas: escrituras, viewports: [1280, 375, 320], comprobaciones: registroGuias ? ['cliente real de respuesta', 'inactivo no seleccionable', 'número no automático', 'ceros iniciales', 'consulta antes de guardar', 'CSRF vigente', 'timeout después de persistir en memoria', 'sin reintento automático', 'consulta sin adoptar', 'replay misma clave/cuerpo', 'un registro simulado', 'HTTP 201 y detalle', 'recarga sin POST', 'VENDEDOR sin reportes', 'sin almacenamiento'] : probarGuias ? ['sin listado general inventado', 'ceros iniciales', 'ocho guías simuladas', 'cliente real de respuesta', 'fechas y PEN', 'sin duplicados', 'vacío 404', 'selección por cliente', 'sin N+1', 'hasNext', 'regreso con búsqueda', 'menú móvil y teclado', 'sin almacenamiento', ...(probarDetalle ? ['detalle por ID', 'apertura desde cliente', 'ocho importes y saldos simulados', 'pago/aplicación/crédito separados', 'actor y registro de ajuste', 'sin escrituras en ficha'] : [])] : ['restauración de ruta', 'seis filas simuladas', 'sin duplicación inicial', 'menú superpuesto', 'teclado y foco', 'enlace móvil', 'sin desbordamiento', 'búsqueda vacía', 'limpiar búsqueda', 'ficha por ID', 'deuda y crédito independientes', 'cuatro pestañas', 'ceros iniciales', 'sin consultas repetidas al cambiar pestaña', 'regreso con filtros', 'sin almacenamiento persistente', ...(gestion ? ['alta', 'edición precargada', 'cancelación sin escritura', 'desactivación y reactivación', 'CSRF recién renovado', 'recibos y versión', 'listado actualizado'] : [])] }));
   }
 } finally {
