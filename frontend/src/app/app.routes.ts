@@ -18,6 +18,7 @@ import type { ReversionDePago } from './cobranzas/reversion-pago';
 export const routes: Routes = [
   { path: 'login', component: Login, title: 'Iniciar sesión · Lionsun' },
   { path: 'app', component: Layout, canActivate: [autenticacionGuard], children: [
+    { path: 'reportes/body-secret', loadComponent: () => import('./reportes/body-secret').then(m => m.BodySecret), canActivate: [autenticacionGuard], title: 'Body Secret · Lionsun' },
     { path: 'reportes/movimientos', loadComponent: () => import('./reportes/movimientos').then(m => m.MovimientosReporte), canActivate: [autenticacionGuard], title: 'Movimientos y auditoría · Lionsun' },
     { path: 'reportes/ingresos', loadComponent: () => import('./reportes/ingresos').then(m => m.ReporteDeIngresos), canActivate: [autenticacionGuard], title: 'Ingresos y cobranzas · Lionsun' },
     { path: 'reportes', loadComponent: () => import('./reportes/deudas').then(m => m.ReporteDeudas), canActivate: [autenticacionGuard], title: 'Deudas y antigüedad · Lionsun' },
