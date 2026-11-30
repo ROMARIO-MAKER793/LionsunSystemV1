@@ -1,12 +1,14 @@
 # BODY-V1-02 — Body Secret: resumen comercial
 
+Actualización BODY-V1-03: el permiso vigente de consulta es ADMINISTRADOR o LECTOR; VENDEDOR y anónimo siguen denegados. Las evidencias de BODY-V1-02/GIT-09 corresponden al permiso inicial. El cambio y sus nuevas verificaciones se documentan en [BODY-V1-03.md](BODY-V1-03.md).
+
 30/11/2026. Rama `feature/frontend-angular`, base `7a473223ea57c9f9146ecf53ee14b88fe57cb48e`.
 
 Implementación de la alternativa B, exclusivamente informativa. Cuatro clientes independientes; sin alta de cliente grupal, transferencias de crédito ni cobranza grupal. No modifica migraciones, tablas, guías, pagos o aplicaciones. No cambia reglas financieras. Sin datos comerciales reales, commit ni push.
 
 ## Endpoint y contrato
 
-`GET /api/admin/reportes/body-secret`, únicamente ADMINISTRADOR tanto en la cadena HTTP como en el Service. Anónimo: 401; LECTOR/VENDEDOR: 403. No acepta comandos de escritura.
+`GET /api/admin/reportes/body-secret`, ADMINISTRADOR o LECTOR tanto en la cadena HTTP como en el Service. Anónimo: 401; VENDEDOR: 403. No acepta comandos de escritura.
 
 Respuesta 200:
 
@@ -68,7 +70,7 @@ No se crea registro de operación/auditoría financiera por consultar. La valida
 
 ## Angular
 
-Ruta `/app/reportes/body-secret`, carga diferida. Enlace en navegación de Reportes solo para ADMINISTRADOR. Acceso directo con otro rol muestra restricción sin emitir GET. El backend mantiene la autorización efectiva.
+Ruta `/app/reportes/body-secret`, carga diferida. Enlace en navegación de Reportes para ADMINISTRADOR y LECTOR. Acceso directo con VENDEDOR muestra restricción sin emitir GET. El backend mantiene la autorización efectiva.
 
 Vista “Body Secret — Resumen comercial”: total y cuatro tarjetas, razón social/RUC, deuda y crédito separados, enlace nominal a cada ficha, fecha/hora Lima, actualización y errores. Sin formularios financieros. Sin valores cero ficticios cuando falla la consulta. Actualizar descarta el resultado anterior hasta recibir una respuesta completa; un fallo no deja tarjetas antiguas pareciendo vigentes. Logout/destrucción cancelan solicitudes y descartan resultados. No utiliza almacenamiento persistente del navegador.
 

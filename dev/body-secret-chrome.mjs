@@ -35,7 +35,9 @@ export function simulacionBodySecret() {
       assert(await evaluar("!document.querySelector('app-body-secret .total')&&!document.querySelector('app-body-secret article')"),'Error muestra deuda parcial');
     }
     codigo='';
-    for(const rol of ['LECTOR','VENDEDOR']) {
+    base.perfil('LECTOR');await navegar();await listo();
+    assert(await evaluar("!!document.querySelector('app-reportes-nav a[href=\"/app/reportes/body-secret\"]') && document.querySelector('app-body-secret .total').textContent.includes('200.45')"),'Lector sin acceso o saldo alterado');
+    for(const rol of ['VENDEDOR']) {
       const antes=peticiones.filter(p=>p.path.endsWith('body-secret')).length;
       base.perfil(rol);await navegar();await esperar(()=>evaluar("document.querySelector('app-body-secret')?.textContent.includes('únicamente')"));
       assert(peticiones.filter(p=>p.path.endsWith('body-secret')).length===antes,'Rol no autorizado consultó');
