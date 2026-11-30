@@ -95,6 +95,7 @@ class ReporteCobranzasIT {
         jdbc = new JdbcTemplate(context.getBean(DataSource.class));
         String hash=context.getBean(PasswordEncoder.class).encode(secret);
         admin=usuario("admin.fc", "ADMINISTRADOR",hash); seller=usuario("seller.fc","VENDEDOR",hash); other=usuario("other.fc","VENDEDOR",hash);
+        usuario("lector.fc","LECTOR",hash);
         c1=id("INSERT dbo.cliente(nombre,activo,version,creado_en) OUTPUT INSERTED.id VALUES('Uno',0,0,SYSUTCDATETIME())");
         c2=id("INSERT dbo.cliente(nombre,activo,version,creado_en) OUTPUT INSERTED.id VALUES('Dos',1,0,SYSUTCDATETIME())");
         a=pago(cobranza(c1,seller),1,"150.01","EFECTIVO","2025-10-10");
@@ -240,6 +241,66 @@ class ReporteCobranzasIT {
             var r=s.obtener(LocalDate.of(2025,10,1),LocalDate.of(2025,10,31),null,null,null,0,20);
             assertEquals(new java.math.BigDecimal("280.12"),r.totales().bruto());
             assertEquals(new java.math.BigDecimal("100.02"),r.movimientos().contenido().stream().filter(e->e.pagoId().equals(b)).findFirst().orElseThrow().montoOriginal());
+            monto("285.12",ok(ROOT+OCT).get("totales").get("bruto"));
+        } finally { jdbc.update("UPDATE dbo.pago SET monto=100.02 WHERE id=?",b); }
+        try(var cn=ds.getConnection()) { assertEquals(Connection.TRANSACTION_READ_COMMITTED,cn.getTransactionIsolation()); }
+    }
+    @Test void csvFiltradoOriginalesReversionesPermisosYSinEscrituras() throws Exception {
+        String ruta="/api/admin/reportes/cobranzas/exportacion?";
+        var antes=filas();
+        var original=get(ruta+OCT+"&clienteId="+c1+"&metodoPago=EFECTIVO&cobradorId="+seller,"admin.fc");
+        assertEquals(200,original.statusCode()); assertEquals("1",original.headers().firstValue("X-Export-Rows").orElseThrow());
+        assertTrue(original.body().contains(";INGRESO_PAGO;")); assertTrue(original.body().contains(";150.01;150.01;"));
+        var reversion=get(ruta+NOV+"&clienteId="+c1+"&metodoPago=EFECTIVO&cobradorId="+seller,"admin.fc");
+        assertEquals(200,reversion.statusCode()); assertEquals("1",reversion.headers().firstValue("X-Export-Rows").orElseThrow());
+        assertTrue(reversion.body().contains(";REVERSION_PAGO;")); assertTrue(reversion.body().contains(";150.01;-150.01;"));
+        for(String user:List.of("lector.fc","other.fc"))assertEquals(403,get(ruta+OCT,user).statusCode());
+        assertEquals(401,get(ruta+OCT,null).statusCode());
+        for(String filtro:List.of("desde=x&hasta=2025-10-31",OCT+"&clienteId=0",OCT+"&metodoPago=X",OCT+"&cobradorId=-1","desde=2025-10-10&hasta=2025-10-01"))
+            assertEquals(400,get(ruta+filtro,"admin.fc").statusCode());
+        var vacio=get(ruta+OCT+"&clienteId=2147483647","admin.fc"); assertEquals(200,vacio.statusCode());
+        assertEquals("0",vacio.headers().firstValue("X-Export-Rows").orElseThrow()); assertEquals(1,vacio.body().lines().count());
+        assertEquals(antes,filas());
+    }
+    @Test void csvMilPermitidasMilUnaRechazadasSinArchivoParcial() throws Exception {
+        int c=id("INSERT dbo.cliente(nombre,activo,version,creado_en) OUTPUT INSERTED.id VALUES('FICTICIO limite CSV',1,0,SYSUTCDATETIME())");
+        int co=cobranza(c,admin); int operacion=jdbc.queryForObject("SELECT operacion_id FROM dbo.cobranza WHERE id=?",Integer.class,co);
+        try {
+            jdbc.update("""
+                WITH digitos AS (SELECT n FROM (VALUES(0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) d(n)),
+                numeros AS (SELECT ROW_NUMBER() OVER (ORDER BY a.n,b.n,c.n) n FROM digitos a CROSS JOIN digitos b CROSS JOIN digitos c)
+                INSERT dbo.pago(cobranza_id,posicion,codigo_unico,monto,metodo,fecha_pago)
+                SELECT ?,n,CONCAT('CSV-LIMITE-',?,'-',n),0.01,'EFECTIVO','2025-10-10' FROM numeros
+                """,co,co);
+            assertEquals(1000,jdbc.queryForObject("SELECT COUNT(*) FROM dbo.pago WHERE cobranza_id=?",Integer.class,co));
+            String ruta="/api/admin/reportes/cobranzas/exportacion?"+OCT+"&clienteId="+c;
+            var antes=filas(); var permitido=get(ruta,"admin.fc"); assertEquals(200,permitido.statusCode());
+            assertEquals("1000",permitido.headers().firstValue("X-Export-Rows").orElseThrow()); assertEquals(1001,permitido.body().lines().count());
+            assertEquals(antes,filas());
+            pago(co,1001,"0.01","EFECTIVO","2025-10-10"); antes=filas();
+            var rechazado=get(ruta,"admin.fc"); assertEquals(422,rechazado.statusCode());
+            assertTrue(rechazado.headers().firstValue("Content-Disposition").isEmpty());
+            assertFalse(rechazado.body().startsWith("\uFEFFFecha efectiva;")); assertEquals(antes,filas());
+        } finally {
+            jdbc.update("DELETE dbo.pago WHERE cobranza_id=?",co); jdbc.update("DELETE dbo.cobranza WHERE id=?",co);
+            jdbc.update("DELETE dbo.operacion WHERE id=?",operacion); jdbc.update("DELETE dbo.cliente WHERE id=?",c);
+        }
+    }
+    @Test void csvSnapshotConCommitIntermedioConservaImportesYLiberaConexion() throws Exception {
+        var ds=context.getBean(DataSource.class);
+        var repo=new ReporteCobranzasRepository(ds) {
+            @Override public List<Fila> eventos(LocalDate desde,LocalDate hasta,Integer cliente,com.lionsun.cobranzas.entity.MetodoPago metodo,Integer cobrador,long salto,int size) {
+                try(var cn=conexion();var st=cn.prepareStatement("UPDATE dbo.pago SET monto=105.02 WHERE id=?")) {
+                    st.setInt(1,b); assertEquals(1,st.executeUpdate());
+                } catch(SQLException e) { throw new IllegalStateException(e); }
+                return super.eventos(desde,hasta,cliente,metodo,cobrador,salto,size);
+            }
+        };
+        try {
+            var servicio=new ReporteCobranzasServiceImpl(repo,context.getBean(PlatformTransactionManager.class),Clock.systemUTC());
+            var csv=servicio.exportar(LocalDate.of(2025,10,1),LocalDate.of(2025,10,31),null,null,null);
+            assertEquals(4,csv.filas()); var texto=new String(csv.contenido(),StandardCharsets.UTF_8);
+            assertTrue(texto.contains(";100.02;100.02;")); assertFalse(texto.contains(";105.02;105.02;"));
             monto("285.12",ok(ROOT+OCT).get("totales").get("bruto"));
         } finally { jdbc.update("UPDATE dbo.pago SET monto=100.02 WHERE id=?",b); }
         try(var cn=ds.getConnection()) { assertEquals(Connection.TRANSACTION_READ_COMMITTED,cn.getTransactionIsolation()); }

@@ -234,11 +234,21 @@ class LionsunSystemV1ApplicationIT {
         assertTrue(mappings.getHandlerMethods().values().stream().allMatch(handler ->
                 handler.getBeanType().equals(com.lionsun.identidad.controller.UsuarioController.class)
                 || handler.getBeanType().equals(com.lionsun.clientes.controller.ClienteController.class)
-                || handler.getBeanType().equals(com.lionsun.guias.controller.GuiaController.class) || handler.getBeanType().equals(com.lionsun.cobranzas.controller.CobranzaController.class)
+                || Set.of(com.lionsun.guias.controller.GuiaController.class,
+                    com.lionsun.guias.controller.AnulacionGuiaController.class,
+                    com.lionsun.cobranzas.controller.CobranzaController.class,
+                    com.lionsun.cobranzas.controller.CreditoController.class,
+                    com.lionsun.cobranzas.controller.ReversionPagoController.class,
+                    com.lionsun.operaciones.controller.ResumenAdministrativoController.class,
+                    com.lionsun.operaciones.controller.ReporteVentasController.class,
+                    com.lionsun.operaciones.controller.ReporteDeudoresController.class,
+                    com.lionsun.operaciones.controller.ReporteCobranzasController.class,
+                    com.lionsun.operaciones.controller.MovimientosGuiasClienteController.class,
+                    com.lionsun.operaciones.controller.BodySecretController.class).contains(handler.getBeanType())
                 || handler.getBeanType().getName().startsWith("org.springframework.boot.")));
         for (Class<?> type : List.of(com.lionsun.cobranzas.repository.PagoRepository.class,
                 com.lionsun.cobranzas.repository.AplicacionPagoRepository.class,
-                com.lionsun.cobranzas.service.PagoService.class,
+                com.lionsun.cobranzas.service.AplicacionCreditoService.class,
                 com.lionsun.cobranzas.service.PagoService.class))
             assertEquals(1,context.getBeansOfType(type).size());
         for (String path : List.of("/api/ventas", "/api/pagos", "/api/ajustes", "/api/aplicaciones-pago",
@@ -487,7 +497,7 @@ class LionsunSystemV1ApplicationIT {
         assertEquals(200,customer("PATCH","/api/clientes/"+cliente+"/estado",state,"admin.test","f31-disable",true).statusCode());
         assertEquals(409,customer("POST","/api/guias",body.replace("000321","000200"),"seller.test","f31-disabled",true).statusCode());
         assertFalse(context.containsBean("ajusteServiceImpl"));
-        assertTrue(context.getBeansOfType(com.lionsun.cobranzas.repository.PagoRepository.class).isEmpty());
+        assertEquals(1,context.getBeansOfType(com.lionsun.cobranzas.repository.PagoRepository.class).size());
     }
 
     @Test @Order(21) void consultasIndividualesGuias() throws Exception {
