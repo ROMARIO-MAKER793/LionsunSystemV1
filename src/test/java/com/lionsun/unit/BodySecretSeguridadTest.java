@@ -11,6 +11,10 @@ import com.lionsun.operaciones.service.BodySecretService;
 import com.lionsun.operaciones.service.impl.BodySecretServiceImpl;
 import java.time.Clock;
 import java.util.Optional;
+import java.util.List;
+import java.math.BigDecimal;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.*;
 import org.springframework.context.annotation.*;
 import org.springframework.mock.web.MockServletContext;
@@ -38,8 +42,13 @@ class BodySecretSeguridadTest {
         @Bean BodySecretRepository identidades() { return mock(BodySecretRepository.class); }
         @Bean ReporteDeudoresRepository deudores() { return mock(ReporteDeudoresRepository.class); }
         @Bean PlatformTransactionManager tx() { return mock(PlatformTransactionManager.class); }
-        @Bean BodySecretService servicio(BodySecretRepository i, ReporteDeudoresRepository d, PlatformTransactionManager t) {
-            return new BodySecretServiceImpl(new ConfiguracionBodySecret("false",""),i,d,t,Clock.systemUTC());
+        @Bean ConfiguracionBodySecret configuracion() {
+            var c = mock(ConfiguracionBodySecret.class);
+            when(c.miembrosValidados()).thenThrow(BodySecretNoDisponible.deshabilitado());
+            return c;
+        }
+        @Bean BodySecretService servicio(ConfiguracionBodySecret c, BodySecretRepository i, ReporteDeudoresRepository d, PlatformTransactionManager t) {
+            return new BodySecretServiceImpl(c,i,d,t,Clock.systemUTC());
         }
     }
     private AnnotationConfigWebApplicationContext contexto;
@@ -59,7 +68,7 @@ class BodySecretSeguridadTest {
     }
     @Test void anonimoDenegado() throws Exception { mvc.perform(get("/api/admin/reportes/body-secret")).andExpect(status().isUnauthorized()); }
     @Test void rolesNoAdministrativosDenegadosEnHttpYServicio() throws Exception {
-        for(var rol:new RolUsuario[]{RolUsuario.LECTOR,RolUsuario.VENDEDOR}) {
+        for(var rol:new RolUsuario[]{RolUsuario.VENDEDOR}) {
             var actor = actor(rol);
             mvc.perform(get("/api/admin/reportes/body-secret").with(user(actor))).andExpect(status().isForbidden());
             SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(actor,null,actor.getAuthorities()));
@@ -68,8 +77,9 @@ class BodySecretSeguridadTest {
         }
         verifyNoInteractions(contexto.getBean(BodySecretRepository.class),contexto.getBean(ReporteDeudoresRepository.class),contexto.getBean(PlatformTransactionManager.class));
     }
-    @Test void administradorRecibeEstadoExplicitoSinDeudaFicticia() throws Exception {
-        var actor = actor(RolUsuario.ADMINISTRADOR);
+    @ParameterizedTest @EnumSource(value=RolUsuario.class,names={"ADMINISTRADOR","LECTOR"})
+    void rolAutorizadoRecibeEstadoExplicitoSinDeudaFicticia(RolUsuario rol) throws Exception {
+        var actor = actor(rol);
         mvc.perform(get("/api/admin/reportes/body-secret").with(user(actor))).andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.codigo").value("BODY_SECRET_NO_HABILITADO")).andExpect(jsonPath("$.deudaTotal").doesNotExist());
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(actor,null,actor.getAuthorities()));
@@ -80,5 +90,42 @@ class BodySecretSeguridadTest {
                 .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(contexto.getBean(BodySecretRepository.class),contexto.getBean(ReporteDeudoresRepository.class),contexto.getBean(PlatformTransactionManager.class));
+    }
+    @ParameterizedTest @EnumSource(value=RolUsuario.class,names={"ADMINISTRADOR","LECTOR"})
+    void consultaHttpYServicioConservanDeudaCreditoYLectura(RolUsuario rol) throws Exception {
+        var miembros = new ConfiguracionBodySecret("true",BodySecretTest.MIEMBROS).miembrosValidados();
+        doReturn(miembros).when(contexto.getBean(ConfiguracionBodySecret.class)).miembrosValidados();
+        var identidades = contexto.getBean(BodySecretRepository.class);
+        when(identidades.identidades(anyList())).thenReturn(miembros.stream().map(m->new BodySecretRepository.Identidad(m.clienteId(),"Empresa ficticia",m.documento())).toList());
+        var deudores = contexto.getBean(ReporteDeudoresRepository.class);
+        var cero = new BigDecimal("0.00"); var deuda = new BigDecimal("12.34"); var credito = new BigDecimal("5.00");
+        when(deudores.totales(anyInt(),any())).thenReturn(new ReporteDeudoresRepository.Resultado(0,
+                new com.lionsun.operaciones.dto.ReporteDeudoresResponse.Totales(1,deuda,1,cero,List.of())));
+        when(deudores.cliente(anyInt(),any())).thenAnswer(i->Optional.of(new com.lionsun.operaciones.dto.ReporteDeudoresResponse.ClienteDeudor(
+                i.getArgument(0),"Empresa ficticia",true,deuda,1,credito,null,null,List.of(),null)));
+        var tx = contexto.getBean(PlatformTransactionManager.class);
+        when(tx.getTransaction(any())).thenReturn(mock(org.springframework.transaction.TransactionStatus.class));
+        var actor = actor(rol);
+        mvc.perform(get("/api/admin/reportes/body-secret").with(user(actor))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.deudaTotal").value(49.36)).andExpect(jsonPath("$.empresas.length()").value(4))
+                .andExpect(jsonPath("$.empresas[0].creditoDisponible").value(5.00));
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(actor,null,actor.getAuthorities()));
+        assertEquals(new BigDecimal("49.36"),contexto.getBean(BodySecretService.class).consultar().deudaTotal());
+        verify(tx,times(2)).getTransaction(argThat(d->d.isReadOnly()&&d.getIsolationLevel()==4096));
+    }
+    @ParameterizedTest @EnumSource(value=RolUsuario.class,names={"ADMINISTRADOR","LECTOR"})
+    void configuracionInvalidaNoConsultaSql(RolUsuario rol) throws Exception {
+        doThrow(BodySecretNoDisponible.configuracion()).when(contexto.getBean(ConfiguracionBodySecret.class)).miembrosValidados();
+        mvc.perform(get("/api/admin/reportes/body-secret").with(user(actor(rol)))).andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.codigo").value("BODY_SECRET_CONFIGURACION_INVALIDA")).andExpect(jsonPath("$.deudaTotal").doesNotExist());
+        verifyNoInteractions(contexto.getBean(BodySecretRepository.class),contexto.getBean(ReporteDeudoresRepository.class),contexto.getBean(PlatformTransactionManager.class));
+    }
+    @Test void lectorSigueSinPermisosDeEscrituraOExportacion() throws Exception {
+        for(String ruta:List.of("/api/clientes","/api/cobranzas","/api/admin/usuarios","/api/admin/pagos/1/reversion","/api/admin/guias/1/anulacion","/api/admin/reportes/body-secret"))
+            mvc.perform(post(ruta).with(user(actor(RolUsuario.LECTOR)))
+                    .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())).andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/reportes/cobranzas/exportacion").with(user(actor(RolUsuario.LECTOR)))).andExpect(status().isForbidden());
+        mvc.perform(put("/api/clientes/1").with(user(actor(RolUsuario.LECTOR)))
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())).andExpect(status().isForbidden());
     }
 }

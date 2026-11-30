@@ -59,7 +59,7 @@ public class ConfiguracionSeguridad {
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers("/api/auth/me").authenticated()
                         // Lista de consultas comerciales; no concede gestión administrativa.
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/admin/reportes/body-secret").hasRole("ADMINISTRADOR")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/admin/reportes/body-secret").hasAnyRole("ADMINISTRADOR", "LECTOR")
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/admin/reportes/cobranzas/exportacion").hasRole("ADMINISTRADOR")
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 "/api/clientes", "/api/clientes/*", "/api/clientes/deudores",

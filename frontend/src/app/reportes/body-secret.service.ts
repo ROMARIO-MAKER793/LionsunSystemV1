@@ -24,7 +24,7 @@ export function leerBodySecret(raw: string): ResumenBodySecret {
 export class BodySecretService {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AutenticacionService);
-  permitido() { return this.auth.usuario()?.rol === 'ADMINISTRADOR'; }
+  permitido() { return ['ADMINISTRADOR', 'LECTOR'].includes(this.auth.usuario()?.rol ?? ''); }
   consultar() {
     return defer(() => {
       if (!this.auth.estaAutenticado()) return throwError(() => new HttpErrorResponse({ status: 401 }));

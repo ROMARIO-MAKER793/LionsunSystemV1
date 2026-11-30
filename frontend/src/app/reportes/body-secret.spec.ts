@@ -30,12 +30,14 @@ async function abrir() {
   const f = h.fixture.debugElement.query(By.directive(BodySecret)).componentInstance as BodySecret;
   return {h,f};
 }
-it('consulta un GET con sesión, cuatro empresas, deuda cero y créditos separados',async()=>{
+it.each(['ADMINISTRADOR','LECTOR'] as const)('%s consulta un GET con sesión, cuatro empresas, deuda cero y créditos separados',async rol=>{
+  usuario.update(u=>u?{...u,rol}:null);
   const {h,f}=await abrir(); const r=http.expectOne(URL);
   expect(r.request.method).toBe('GET'); expect(r.request.withCredentials).toBe(true);
   r.flush(JSON.stringify(datos())); h.detectChanges();
   expect(f.resumen()?.deudaTotal).toBe('100.45'); expect(f.resumen()?.empresas[0].deudaPendiente).toBe('0.00');
   const dom=h.routeNativeElement!; expect(dom.querySelectorAll('app-body-secret article')).toHaveLength(4);
+  expect(dom.querySelector('a[href="/app/reportes/body-secret"]')).not.toBeNull();
   expect(dom.textContent).toContain('S/ 100.45'); expect(dom.textContent).toContain('S/ 40.00');
   expect(dom.querySelector('app-body-secret time')?.textContent).toContain('30/11/2026 05:00:00');
   for(const e of datos().empresas) { expect(dom.textContent).toContain(e.razonSocial); expect(dom.textContent).toContain(e.documento); expect(dom.querySelector(`a[href="/app/clientes/${e.clienteId}"]`)).not.toBeNull(); }
@@ -65,7 +67,7 @@ it.each([0,403,500,503])('fallo %s permite reintentar sin conservar datos',async
   const {f}=await abrir();const r=http.expectOne(URL);if(status===0)r.error(new ProgressEvent('error'));else r.flush('interno',{status,statusText:'Error'});
   expect(f.resumen()).toBeNull();expect(f.error()).not.toContain('interno');f.actualizar();http.expectOne(URL).flush(JSON.stringify(datos()));expect(f.resumen()).not.toBeNull();
 });
-it.each(['VENDEDOR','LECTOR'] as const)('%s no consulta y no tiene enlace al grupo',async rol=>{
+it.each(['VENDEDOR'] as const)('%s no consulta y no tiene enlace al grupo',async rol=>{
   usuario.update(u=>u?{...u,rol}:null);const {h}=await abrir();h.detectChanges();http.expectNone(URL);
   expect(h.routeNativeElement?.querySelector('a[href="/app/reportes/body-secret"]')).toBeNull();
   TestBed.inject(BodySecretService).consultar().subscribe({error:e=>expect(e.status).toBe(403)});http.expectNone(URL);

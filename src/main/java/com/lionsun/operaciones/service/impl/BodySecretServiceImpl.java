@@ -16,7 +16,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.server.ResponseStatusException;
 
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('ADMINISTRADOR')")
+@PreAuthorize("hasAnyRole('ADMINISTRADOR','LECTOR')")
 public class BodySecretServiceImpl implements BodySecretService {
     private final ConfiguracionBodySecret configuracion;
     private final BodySecretRepository identidades;
