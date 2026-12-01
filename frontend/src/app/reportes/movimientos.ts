@@ -2,6 +2,7 @@ import { Component, OnDestroy, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { Icono } from '../shared/icono';
 import { Subscription, finalize } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AutenticacionService } from '../auth/autenticacion.service';
@@ -10,7 +11,7 @@ import { penExacto } from '../guias/operacion-guia.model';
 import { ReportesNav } from './reportes-nav';
 import { HistorialAjustes, MovimientosService, tiposAjuste } from './movimientos.service';
 
-@Component({selector:'app-movimientos',imports:[FormsModule,RouterLink,DatePipe,ReportesNav],templateUrl:'./movimientos.html',styleUrl:'./deudas.css'})
+@Component({selector:'app-movimientos',imports:[FormsModule,RouterLink,DatePipe,ReportesNav,Icono],templateUrl:'./movimientos.html',styleUrl:'./deudas.css'})
 export class MovimientosReporte implements OnDestroy {
   readonly api=inject(MovimientosService);
   private readonly clientesApi=inject(ClientesService);

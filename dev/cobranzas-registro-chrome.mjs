@@ -51,7 +51,9 @@ export function simulacionRegistroCobranza() {
   return { responder, intentos, fallos, get cambios() { return cambios; }, perfil: valor => { rol = valor; } };
 }
 
-export async function ensayarRegistroCobranza({ comando, evaluar, esperar, assert, sim }) {
+export async function ensayarRegistroCobranza({ comando, evaluar, esperar, assert, sim, capturar }) {
+  const captura=async(etapa,selector)=>{if(capturar)await capturar({comando,evaluar,assert},etapa,selector);};
+  let primeraVista=true;
   const boton = texto => `[...document.querySelectorAll('app-registro-cobranza button')].find(b=>b.textContent.trim()===${JSON.stringify(texto)})`;
   const pulsar = texto => evaluar(`${boton(texto)}.click()`);
   const listo = () => evaluar("!!document.querySelector('#pago-monto')");
@@ -61,6 +63,7 @@ export async function ensayarRegistroCobranza({ comando, evaluar, esperar, asser
     await comando('Page.navigate', { url: 'http://localhost:4200/app/cobranzas' });
     await esperar(() => evaluar("!!document.querySelector('a[href=\"/app/cobranzas/nueva\"]')"));
     await evaluar("document.querySelector('a[href=\"/app/cobranzas/nueva\"]').click()"); await esperar(listo);
+    if(primeraVista){await captura('nueva-sin-cliente');primeraVista=false;}
     await valor('pago-cliente','UX052'); await pulsar('Buscar clientes');
     await esperar(() => evaluar("document.querySelectorAll('app-registro-cobranza .clientes button').length===1"));
     await evaluar("document.querySelector('app-registro-cobranza .clientes button').click()");
@@ -73,21 +76,26 @@ export async function ensayarRegistroCobranza({ comando, evaluar, esperar, asser
     }
   }
   await nueva(); await responsive();
+  await captura('nueva-cliente-elegido');
   await valor('pago-monto','80.00'); await confirmar();
+  await captura('nueva-confirmacion','.confirmacion');
   await esperar(() => evaluar(`${boton('Guardar cobranza')}?.disabled===false`));
   await evaluar("document.querySelector('app-registro-cobranza form').requestSubmit();document.querySelector('app-registro-cobranza form').requestSubmit()");
   await esperar(() => evaluar("document.querySelector('app-registro-cobranza .error')?.textContent.includes('No se pudo confirmar')"));
   assert(sim.intentos.length===1 && sim.cambios===1,'Doble envío o reintento automático');
+  await captura('nueva-resultado-incierto','.error');
   await pulsar('Consultar sin reenviar'); await esperar(() => evaluar("!!document.querySelector('section[aria-label=\"Evidencia de consulta\"]')"));
   assert(sim.intentos.length===1 && await evaluar("!document.querySelector('.recibo') && document.querySelector('app-registro-cobranza fieldset').disabled"),'GET adoptó un pago o desbloqueó el intento');
   await esperar(() => evaluar(`${boton('Reintentar mismo envío')}?.disabled===false`)); await pulsar('Reintentar mismo envío');
   await esperar(() => evaluar("!!document.querySelector('.recibo') && document.querySelector('app-registro-cobranza').textContent.includes('Estado actual del pago confirmado')"));
   assert(sim.intentos.length===2 && sim.cambios===1 && sim.intentos[0].clave===sim.intentos[1].clave && sim.intentos[0].cuerpo===sim.intentos[1].cuerpo && sim.intentos[0].token!==sim.intentos[1].token,'Replay no conserva identidad o CSRF no renovado');
+  await captura('recibo-pago','.recibo');
   await responsive();
   await nueva(); await valor('pago-modo','GUIA');
   await esperar(() => evaluar("document.querySelectorAll('.guias button').length===2"));
   assert(await evaluar("document.querySelector('.guias button').textContent.includes('000029') && document.querySelector('.guias button').textContent.includes('100.00')"),'Guía no conserva número/importe');
   await evaluar("document.querySelector('.guias button').click()"); await valor('pago-monto','80'); await valor('pago-metodo','YAPE'); await confirmar();
+  await captura('nueva-prioridad-guia','.guias');
   await pulsar('Guardar cobranza'); await esperar(() => evaluar("!!document.querySelector('.recibo') && document.querySelector('app-registro-cobranza').textContent.includes('Estado actual del pago confirmado')"));
   assert(await evaluar("document.querySelector('.recibo').textContent.includes('Yape') && document.querySelector('.recibo').textContent.includes('20.00')"),'Recibo v1 parcial incorrecto');
   await nueva(); await valor('pago-monto','130'); await valor('pago-metodo','TRANSFERENCIA_BCP'); await confirmar(); await pulsar('Guardar cobranza');

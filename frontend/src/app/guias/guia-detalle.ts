@@ -8,6 +8,7 @@ import { AutenticacionService } from '../auth/autenticacion.service';
 import { ClientesService, Cliente } from '../clientes/clientes.service';
 import { CreditoCliente } from '../clientes/ficha-cliente.model';
 import { GuiasService } from './guias.service';
+import { Icono } from '../shared/icono';
 import { GuiaDetalle, HistorialGuia, PaginaAplicaciones } from './guia-detalle.model';
 import { OperacionesGuiaService } from './operaciones-guia.service';
 import { ResultadoGuia, TipoOperacionGuia, penExacto } from './operacion-guia.model';
@@ -15,7 +16,7 @@ import { ResultadoGuia, TipoOperacionGuia, penExacto } from './operacion-guia.mo
 interface Estado<T> { dato: T | null; cargando: boolean; error: string; codigo: number }
 type Seccion = 'guia' | 'cliente' | 'credito' | 'aplicaciones' | 'historial';
 const inicial = <T>(): Estado<T> => ({ dato: null, cargando: false, error: '', codigo: 0 });
-@Component({ selector: 'app-guia-detalle', imports: [CurrencyPipe, DatePipe, RouterLink, NgTemplateOutlet],
+@Component({ selector: 'app-guia-detalle', imports: [CurrencyPipe, DatePipe, RouterLink, NgTemplateOutlet, Icono],
   templateUrl: './guia-detalle.html', styleUrl: './guia-detalle.css' })
 export class DetalleGuia {
   private readonly api = inject(GuiasService);

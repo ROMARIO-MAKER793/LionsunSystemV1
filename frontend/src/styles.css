@@ -1,1 +1,85 @@
-:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#0d1f46;background:#f7f9fc;font-size:16px;font-synthesis:none}*{box-sizing:border-box}body{margin:0}button,input{font:inherit}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #1454c4;outline-offset:3px}.primario{background:#123d85;color:#fff;min-height:3.4rem;padding:.85rem 1.4rem;border:0;border-radius:.65rem;font-weight:650;cursor:pointer}.primario:hover:not(:disabled){background:#1454c4}.primario:disabled{opacity:.65;cursor:wait}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* Base visual compartida. Los importes y los estados pertenecen a cada módulo. */
+:root {
+  color-scheme: light;
+  --color-primary: #142e52;
+  --color-primary-hover: #204b80;
+  --color-accent: #2767b6;
+  --color-text: #202b3c;
+  --color-muted: #5c697b;
+  --color-surface: #fff;
+  --color-canvas: #f5f7fa;
+  --color-subtle: #edf3fa;
+  --color-border: #e1e6ee;
+  --color-input-border: #8393a8;
+  --color-danger: #a3293d;
+  --color-danger-surface: #fff2f4;
+  --radius-control: 12px;
+  --radius-card: 20px;
+  --shadow-card: 0 4px 24px #172e5010;
+  --space-1: .25rem;
+  --space-2: .5rem;
+  --space-3: .75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--color-text);
+  background: var(--color-canvas);
+  font-size: 16px;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, input, select, textarea { font: inherit; }
+button, a, input, select, textarea, summary { -webkit-tap-highlight-color: transparent; }
+button { min-height: 44px; transition: background-color .16s, border-color .16s, box-shadow .16s; }
+button:not(:disabled), summary { cursor: pointer; }
+button:hover:not(:disabled) { box-shadow: 0 2px 8px #172e5014; }
+button:disabled { cursor: default; }
+a { color: var(--color-accent); text-underline-offset: .2em; }
+input, select, textarea { accent-color: var(--color-accent); max-width: 100%; }
+input:not([type=checkbox]):not([type=radio]), select, textarea { min-height: 48px; }
+input[aria-invalid=true], textarea[aria-invalid=true] { border-color: var(--color-danger); }
+:where(button, input, select, textarea, a, summary, [tabindex]):focus-visible { outline: 3px solid var(--color-accent); outline-offset: 3px; }
+h1, h2, h3 { letter-spacing: -.025em; text-wrap: balance; }
+h1 { font-weight: 700; }
+p { line-height: 1.6; }
+strong, dd { font-variant-numeric: tabular-nums; }
+:root .primario { background: var(--color-primary); color: #fff; min-height: 48px; padding: .85rem 1.4rem; border: 0; border-radius: var(--radius-control); font-weight: 650; }
+:root .primario:hover:not(:disabled) { background: var(--color-primary-hover); }
+:root .primario:disabled { opacity: .6; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Etiqueta de contexto de Clientes y Ficha, con la presentación aprobada de Inicio. */
+.contexto-comercial { display: inline-flex; align-items: center; min-height: 32px; padding: .35rem .65rem; color: var(--color-primary); background: #eaf1fa; border: 1px solid #dae4f0; border-radius: 2rem; font-size: .8rem; white-space: nowrap; }
+.cabecera-modulo { display: flex; align-items: center; justify-content: space-between; gap: 1rem 1.5rem; flex-wrap: wrap; margin-bottom: 1.5rem; }
+.cabecera-modulo h1 { font-size: clamp(1.7rem, 2.6vw, 2.15rem); line-height: 1.2; margin: 0; letter-spacing: -.04em; }
+.acciones-cabecera-modulo { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; max-width: 100%; margin-left: auto; }
+.fila-cliente-visual { display: flex; align-items: center; gap: .85rem; width: 100%; text-align: left; }
+.fila-cliente-visual .icono-cliente { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; flex-shrink: 0; border-radius: 12px; background: var(--color-subtle); color: var(--color-accent); }
+.fila-cliente-visual .datos-cliente { flex: 1; min-width: 0; }
+.fila-cliente-visual .datos-cliente strong, .fila-cliente-visual .datos-cliente small { display: block; overflow-wrap: anywhere; }
+.fila-cliente-visual .datos-cliente strong { color: var(--color-text); font-size: .9rem; line-height: 1.5; }
+.fila-cliente-visual .datos-cliente small { color: var(--color-muted); font-size: .8rem; font-weight: 400; line-height: 1.5; margin-top: .2rem; }
+
+/* Las disposiciones específicas permanecen en cada pantalla. */
+:where(app-clientes, app-guias, app-deudas, app-ingresos, app-movimientos, app-cobranzas) :where(form.busqueda, form.filtros) {
+  padding: var(--space-6); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-card);
+}
+.tabla { box-shadow: var(--shadow-card); scrollbar-width: thin; scrollbar-color: var(--color-input-border) var(--color-canvas); }
+table { background: var(--color-surface); font-variant-numeric: tabular-nums; }
+thead { font-size: .8rem; letter-spacing: .025em; }
+tbody tr { transition: background-color .15s; }
+tbody tr:hover { background: #f8fafd; }
+tbody tr:last-child > :where(td, th) { border-bottom: 0; }
+:where(.resumen, .tramos) > :where(article, div), :where(.registro, .recuperacion, .pago, .datos) { box-shadow: var(--shadow-card); }
+:where(.resumen, .tramos) dt { color: var(--color-muted); font-size: .9rem; }
+:where(.resumen, .tramos) dd { letter-spacing: -.035em; }
+:where(main) :where(p[role=status], div[role=status]) { padding: 1rem 1.2rem; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-muted); }
+:where(main) :where(.error[role=alert], p[role=alert]) { padding: 1rem 1.2rem; border: 1px solid #edc9d0; border-radius: var(--radius-control); background: var(--color-danger-surface); color: var(--color-danger); overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  :where(app-clientes, app-guias, app-deudas, app-ingresos, app-movimientos, app-cobranzas) :where(form.busqueda, form.filtros) { padding: var(--space-4); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

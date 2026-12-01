@@ -1,0 +1,27 @@
+:host { display: block; min-width: 0; margin: 1.25rem 0; }
+figure { margin: 0; padding: 1.25rem; border: 1px solid var(--color-border); border-radius: var(--radius-card); background: linear-gradient(150deg,#f5f9ff,#fff 55%); box-shadow: var(--shadow-card); }
+figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: .65rem; flex-wrap: wrap; }
+h3 { margin: 0; font-size: 1rem; }
+figcaption > span, .escala, .lectura, .leyenda { font-size: .8rem; color: var(--color-muted); }
+.escala { display: flex; justify-content: space-between; gap: .5rem; margin: 1.1rem 0 .25rem; }
+.escala span, .lectura strong { min-width: 0; overflow-wrap: anywhere; }
+svg { display: block; width: 100%; max-height: 270px; overflow: visible; }
+text { fill: var(--color-muted); font-family: inherit; font-size: 14px; }
+g { outline: none; cursor: pointer; }
+g:focus-visible > rect:first-of-type { stroke: var(--color-accent); stroke-width: 2; rx: 10; }
+.barra { opacity: .85; }
+.barra.activa { opacity: 1; stroke: var(--color-primary); stroke-width: 2; }
+.cero { display: block; color: var(--color-muted); font-size: .75rem; margin-bottom: .5rem; }
+.lectura { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .35rem; min-height: 2.5rem; padding: .65rem .8rem; border-radius: 10px; background: var(--color-subtle); }
+.lectura strong { color: var(--color-primary); }
+.leyenda { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .8rem; list-style: none; padding: 0; margin: 1rem 0; }
+.leyenda li { display: flex; align-items: flex-start; gap: .45rem; overflow-wrap: anywhere; }
+.punto { width: .6rem; height: .6rem; border-radius: 50%; flex-shrink: 0; margin-top: .25rem; }
+summary { min-height: 44px; padding: .7rem 0; color: var(--color-primary); font-size: .85rem; cursor: pointer; }
+summary:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+dl { margin: .5rem 0 0; }
+dl > div { display: flex; justify-content: space-between; gap: 1rem; border-top: 1px solid var(--color-border); padding: .65rem 0; font-size: .85rem; }
+dt { overflow-wrap: anywhere; }
+dd { margin: 0; min-width: 0; text-align: right; overflow-wrap: anywhere; font-weight: 700; }
+[role=alert], .vacio { font-size: .85rem; line-height: 1.6; }
+@media (max-width: 600px) { figure { padding: 1rem; } .leyenda { grid-template-columns: repeat(2,minmax(0,1fr)); } .escala { flex-wrap: wrap; } }

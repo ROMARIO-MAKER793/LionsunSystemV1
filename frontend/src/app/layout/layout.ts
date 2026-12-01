@@ -1,13 +1,14 @@
-import { Component, ElementRef, ViewChild, inject, signal } from '@angular/core';
+import { Component, ElementRef, ViewChild, computed, inject, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AutenticacionService } from '../auth/autenticacion.service';
 import { Marca } from '../shared/marca';
+import { Icono } from '../shared/icono';
 import { filter, finalize, map, startWith } from 'rxjs';
 import { toSignal } from '@angular/core/rxjs-interop';
 
 @Component({
-  selector: 'app-layout', imports: [RouterLink, RouterLinkActive, RouterOutlet, Marca, NgTemplateOutlet],
+  selector: 'app-layout', imports: [RouterLink, RouterLinkActive, RouterOutlet, Marca, Icono, NgTemplateOutlet],
   templateUrl: './layout.html', styleUrl: './layout.css',
 })
 export class Layout {
@@ -19,6 +20,12 @@ export class Layout {
       /^\/app\/clientes\/\d+\/estado$/.test(this.router.url) ? 'Estado del cliente' :
       this.router.url.startsWith('/app/clientes/') ? 'Ficha de cliente' :
       this.router.url.startsWith('/app/clientes') ? 'Clientes' : this.router.url === '/app/cobranzas/nueva' ? 'Nueva cobranza' : this.router.url.startsWith('/app/cobranzas') ? 'Cobranzas' : this.router.url.startsWith('/app/reportes') ? 'Reportes' : 'Inicio'), startWith('Inicio')));
+  readonly esInicio = computed(() => this.titulo() === 'Inicio');
+  readonly esListadoClientes = computed(() => this.titulo() === 'Clientes');
+  readonly esFichaCliente = computed(() => this.titulo() === 'Ficha de cliente');
+  readonly esVistaGuias = computed(() => ['Guías', 'Nueva guía', 'Detalle de guía'].includes(this.titulo() ?? ''));
+  esVistaCobranzas(): boolean { return /^\/app\/cobranzas(?:\/(?:nueva|aplicar-credito))?$/.test(this.router.url.split('?')[0]); }
+  esVistaReportes(): boolean { return /^\/app\/reportes(?:\/(?:ingresos|movimientos|body-secret))?$/.test(this.router.url.split('?')[0]); }
   readonly menuAbierto = signal(false);
   readonly saliendo = signal(false);
   readonly errorSalida = signal('');

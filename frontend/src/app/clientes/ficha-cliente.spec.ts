@@ -66,7 +66,7 @@ describe('Ficha de cliente: lectura con sesión', () => {
   });
   it('identifica al cliente, conserva ceros y muestra deuda y crédito sin compensarlos', async () => {
     const h = await abrir(); basicas(); h.detectChanges(); const host = h.routeNativeElement!;
-    expect(host.querySelectorAll('h1').length).toBe(1); expect(host.querySelector('h1')?.textContent).toBe('Ficha de cliente');
+    expect(host.querySelectorAll('h1').length).toBe(1); expect(host.querySelector('h1')?.textContent).toBe(cliente().nombre);
     expect(host.textContent).toContain('00123456'); expect(host.textContent).toContain('000012');
     const tarjetas = host.querySelectorAll('.resumen article'); expect(tarjetas[0].textContent).toContain('100.00'); expect(tarjetas[1].textContent).toContain('50.00');
     expect(host.querySelector('.tabla a')?.getAttribute('href')).toBe('/app/guias/11'); expect(host.querySelectorAll('input,form').length).toBe(0);

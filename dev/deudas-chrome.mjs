@@ -3,7 +3,7 @@ import { simulacionRegistroCobranza } from './cobranzas-registro-chrome.mjs';
 export function simulacionDeudas() {
   const base = simulacionRegistroCobranza(); base.perfil('ADMINISTRADOR');
   const peticiones = [], fallos = [];
-  let siguienteError = 0;
+  let siguienteError = 0, vacio = false;
   const codigos = ['DIAS_0_30','DIAS_31_60','DIAS_61_90','MAS_90'];
   const tramos = () => codigos.map(tramo => ({tramo,importePendiente:25,cantidadGuiasPendientes:1}));
   const cliente = id => ({clienteId:id,nombre:'Deudor simulado '+id,activo:id!==50,deudaPendienteTotal:100,cantidadGuiasPendientes:4,creditoDisponible:id===50?30:0,fechaEntregaPendienteMasAntigua:'2026-08-29',diasAntiguedadMaxima:91,tramos:tramos(),ultimoPagoReal:null});
@@ -16,6 +16,7 @@ export function simulacionDeudas() {
       const page=Number(u.searchParams.get('page')), id=u.searchParams.get('clienteId');
       if(u.searchParams.get('size')!=='20')fallos.push('Tamaño incorrecto');
       if(path==='/api/admin/reportes/deudores') {
+        if(vacio)return devolver({...fechas,filtros:{clienteId:id?50:null},orden:u.searchParams.get('orden'),totales:{cantidadClientesDeudores:0,deudaPendienteTotal:0,cantidadGuiasPendientes:0,creditoDisponibleClientesDeudores:0,tramos:codigos.map(tramo=>({tramo,importePendiente:0,cantidadGuiasPendientes:0}))},clientes:{contenido:[],page,size:20,totalElementos:0,totalPaginas:0,hasNext:false}});
         if([...u.searchParams.keys()].some(k=>!['clienteId','orden','page','size'].includes(k)))fallos.push('Filtro inventado');
         const contenido=id?[cliente(50)]:page===0?Array.from({length:20},(_,i)=>cliente(50+i)):[cliente(70)];
         return devolver({...fechas,filtros:{clienteId:id?50:null},orden:u.searchParams.get('orden'),
@@ -34,7 +35,8 @@ export function simulacionDeudas() {
     if(path.startsWith('/api/auth/'))return base.responder(r,u);
     fallos.push('Consulta inesperada '+r.method+' '+path);return devolver({},405);
   }
-  async function ejecutar({comando,evaluar,esperar,assert}) {
+  async function ejecutar({comando,evaluar,esperar,assert,capturar}) {
+    const captura=async(etapa,selector)=>{if(capturar)await capturar({comando,evaluar,esperar,assert},etapa,selector);};
     await comando('Page.navigate',{url:'http://localhost:4200/app/reportes'});
     await esperar(()=>evaluar("document.querySelectorAll('app-deudas .resumen dd').length===4"));
     const click=t=>evaluar(`[...document.querySelectorAll('app-deudas button')].find(b=>b.textContent.trim()===${JSON.stringify(t)}).click()`);
@@ -42,6 +44,8 @@ export function simulacionDeudas() {
     assert(await evaluar("document.querySelector('.resumen').textContent.includes('S/ 2,100.00') && document.querySelector('.resumen').textContent.includes('S/ 30.00')"),'Deuda y crédito incorrectos');
     assert(peticiones.filter(p=>p.path.startsWith('/api/admin/reportes/')).length===1,'Consultas iniciales duplicadas o N+1');
     assert(await evaluar("document.querySelectorAll('app-deudas .tramos > div').length===4 && document.querySelector('app-deudas time').textContent==='2026-11-28'"),'Tramos/fecha Lima');
+    await captura('deudas-resumen');
+    await captura('deudas-barras','app-barras-reporte');
     await click('Siguiente'); await esperar(()=>evaluar("document.querySelector('app-deudas tbody')?.textContent.includes('Deudor simulado 70')"));
     assert(await evaluar("document.querySelector('.resumen').textContent.includes('S/ 2,100.00')"),'Total cambió por página');
     await evaluar("{const s=document.querySelector('#reporte-orden');s.value='DEUDA';s.dispatchEvent(new Event('change'));}");
@@ -56,6 +60,7 @@ export function simulacionDeudas() {
     assert(peticiones.some(p=>p.query.includes('clienteId=50')),'Selección no envió ID');
     await click('Ver guías pendientes'); await esperar(()=>evaluar("document.querySelectorAll('app-deudas .detalle tbody tr').length===4"));
     assert(await evaluar("document.querySelector('a[href=\"/app/guias/120\"]').textContent==='000029'"),'Ceros/enlace incorrecto');
+    await captura('deudas-guias','.detalle');
     for(const width of [1280,375,320]) {
       await comando('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<760});
       assert(await evaluar('document.documentElement.scrollWidth<=innerWidth'),'Reporte desborda a '+width);
@@ -66,6 +71,8 @@ export function simulacionDeudas() {
         await evaluar("document.querySelector('dialog .cerrar').click()"); await esperar(()=>evaluar("document.activeElement===document.querySelector('.menu')"));
       }
     }
+    vacio=true;await click('Actualizar');await esperar(()=>evaluar("!!document.querySelector('app-barras-reporte .vacio')"));
+    await captura('deudas-sin-pendientes','app-barras-reporte');vacio=false;
     siguienteError=503; await click('Actualizar'); await esperar(()=>evaluar("document.querySelector('app-deudas .error')?.textContent.includes('no está disponible')"));
     await click('Actualizar'); await esperar(()=>evaluar("!!document.querySelector('app-deudas .resumen')"));
     siguienteError=403; await click('Actualizar'); await esperar(()=>evaluar("document.querySelector('app-deudas .error')?.textContent.includes('permiso')"));

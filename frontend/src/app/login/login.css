@@ -1,1 +1,41 @@
-:host{display:block}.acceso{display:grid;grid-template-columns:1fr 1fr;min-height:100svh}.presentacion{background:#0d1f46;color:white;padding:clamp(2rem,5vw,5rem);display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}.presentacion:after{content:"";position:absolute;width:38rem;height:38rem;border:1px solid #ffffff14;border-radius:50%;bottom:-24rem;right:-18rem;box-shadow:0 0 0 5rem #1454c414,0 0 0 10rem #1454c40a;pointer-events:none}.marca{display:flex;align-items:center;gap:1.1rem}.marca span{font-size:2.25rem;font-weight:650;letter-spacing:-.05em}.presentacion-texto{padding:4rem 0}.etiqueta{font-size:.8rem;letter-spacing:.16em;font-weight:700}.presentacion .etiqueta{color:#b4cdff}h1{font-size:clamp(2.8rem,4.5vw,4.7rem);font-weight:550;line-height:1.12;letter-spacing:-.04em;margin:1.3rem 0}.acento{height:4px;width:4rem;background:#4d8cff;margin-top:2rem}.pie-marca{font-size:.95rem;color:#c2cfe6}.formulario{display:flex;align-items:center;justify-content:center;padding:3rem 2rem;background:#f7f9fc}.contenido{width:100%;max-width:25rem}.formulario .etiqueta{color:#123d85}h2{font-size:2.25rem;letter-spacing:-.04em;margin:1rem 0}.introduccion{color:#526077;margin-bottom:2.25rem}label{display:block;font-weight:650;margin-bottom:.6rem}input{width:100%;min-height:3.4rem;border:1px solid #a7b3c5;border-radius:.65rem;background:white;padding:.8rem 1rem;color:#0d1f46;font:inherit}input[aria-invalid=true]{border-color:#ac2535}.password{position:relative}.password input{padding-right:6rem}.mostrar{position:absolute;right:.4rem;top:.35rem;min-height:2.7rem;background:transparent;border:0;color:#123d85;font:inherit;font-size:.9rem;font-weight:650;border-radius:.4rem;padding:0 .65rem;cursor:pointer}.validacion{font-size:.875rem;color:#a32232;min-height:1.8rem;padding:.3rem 0}.ingresar{width:100%;margin-top:.65rem;display:flex;align-items:center;justify-content:center;gap:.7rem}.ayuda{text-align:center;margin-top:2rem;color:#526077;font-size:.875rem}.error{padding:1rem;border:1px solid #ebbdc3;background:#fff1f2;border-radius:.6rem;color:#8b1f2c;line-height:1.5}.spinner{width:1rem;height:1rem;border:2px solid #ffffff66;border-top-color:white;border-radius:50%;animation:girar 1s linear infinite}@keyframes girar{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}@media(max-width:700px){.acceso{grid-template-columns:1fr;grid-template-rows:auto 1fr}.presentacion{padding:1.2rem 1.5rem}.marca{gap:.7rem}.marca app-marca{width:2.8rem;height:2.8rem}.marca span{font-size:1.8rem}.presentacion-texto{padding:0}.presentacion-texto .etiqueta,.pie-marca,.acento,.solo-escritorio{display:none}h1{font-size:1rem;font-weight:400;letter-spacing:0;margin:.5rem 0 0 3.5rem;color:#dce8ff}.formulario{padding:1.75rem 1.5rem;align-items:start}h2{font-size:2rem;margin:.7rem 0}.introduccion{margin-bottom:1.5rem}.ayuda{margin:1.5rem 0 0}}@media(max-height:500px) and (min-width:701px){.presentacion-texto{padding:1rem 0}.formulario{padding:1.5rem 2rem}}
+:host { display: block; }
+.acceso { display: grid; grid-template-columns: 1fr 1.1fr; min-height: 100svh; }
+.presentacion { background: #101f36; color: white; padding: clamp(2rem, 5vw, 5rem); display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; }
+.presentacion::after { content: ''; position: absolute; width: 40rem; height: 40rem; border: 1px solid #ffffff18; border-radius: 50%; bottom: -27rem; right: -20rem; box-shadow: 0 0 0 5rem #ffffff06, 0 0 0 10rem #ffffff03; pointer-events: none; }
+.marca { display: flex; align-items: center; gap: 1rem; }
+.marca app-marca { width: 3.8rem; height: 3.8rem; }
+.marca span { font-size: 2rem; font-weight: 650; letter-spacing: -.05em; }
+.presentacion-texto { padding: 4rem 0; }
+.etiqueta { font-size: .8rem; letter-spacing: .16em; font-weight: 650; }
+.presentacion .etiqueta { color: #abc5e4; }
+h1 { font-size: clamp(2.8rem, 4.5vw, 4.7rem); font-weight: 550; line-height: 1.12; letter-spacing: -.05em; margin: 1.3rem 0; }
+.acento { height: 3px; width: 3rem; background: #83b0e6; margin-top: 2rem; border-radius: 3px; }
+.pie-marca { font-size: .85rem; color: #bdcce0; }
+.formulario { display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; background: var(--color-canvas); }
+.contenido { width: 100%; max-width: 27rem; padding: 2rem; background: white; border: 1px solid var(--color-border); border-radius: 24px; box-shadow: var(--shadow-card); }
+.formulario .etiqueta { color: var(--color-accent); }
+h2 { font-size: 2rem; letter-spacing: -.045em; margin: 1rem 0; }
+.introduccion { color: var(--color-muted); font-size: .9rem; margin-bottom: 2rem; }
+label { display: block; font-weight: 600; font-size: .9rem; margin-bottom: .6rem; }
+input { width: 100%; min-height: 3.3rem; border: 1px solid var(--color-input-border); border-radius: var(--radius-control); background: white; padding: .8rem 1rem; color: var(--color-text); font: inherit; }
+input[aria-invalid=true] { border-color: var(--color-danger); }
+.password { position: relative; }
+.password input { padding-right: 6rem; }
+.mostrar { position: absolute; right: .4rem; top: .25rem; min-height: 2.8rem; background: transparent; border: 0; color: var(--color-primary); font: inherit; font-size: .8rem; font-weight: 650; border-radius: 8px; padding: 0 .65rem; cursor: pointer; }
+.validacion { font-size: .8rem; color: var(--color-danger); min-height: 1.8rem; padding: .3rem 0; }
+.ingresar { width: 100%; margin-top: .65rem; display: flex; align-items: center; justify-content: center; gap: .7rem; }
+.ayuda { text-align: center; margin-top: 1.5rem; color: var(--color-muted); font-size: .8rem; }
+.error { padding: 1rem; border: 1px solid #edc9d0; background: var(--color-danger-surface); border-radius: var(--radius-control); color: var(--color-danger); line-height: 1.5; }
+.spinner { width: 1rem; height: 1rem; border: 2px solid #ffffff66; border-top-color: white; border-radius: 50%; animation: girar 1s linear infinite; }
+@keyframes girar { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+@media (max-width: 700px) {
+  .acceso { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .presentacion { padding: 1.2rem 1.5rem; }
+  .marca { gap: .7rem; } .marca app-marca { width: 2.8rem; height: 2.8rem; } .marca span { font-size: 1.7rem; }
+  .presentacion-texto { padding: 0; } .presentacion-texto .etiqueta, .pie-marca, .acento, .solo-escritorio { display: none; }
+  h1 { font-size: 1rem; font-weight: 400; letter-spacing: 0; margin: .5rem 0 0 3.5rem; color: #dce8ff; }
+  .formulario { padding: 1.5rem 1rem; align-items: start; } .contenido { padding: 1.4rem; }
+  h2 { font-size: 1.9rem; margin: .7rem 0; } .introduccion { margin-bottom: 1.5rem; }
+}
+@media (max-height: 500px) and (min-width: 701px) { .presentacion-texto { padding: 1rem 0; } .formulario { padding: 1.5rem; } }

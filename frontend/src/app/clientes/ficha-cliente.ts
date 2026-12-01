@@ -7,6 +7,8 @@ import { Observable, Subscription, distinctUntilChanged, map } from 'rxjs';
 import { AutenticacionService } from '../auth/autenticacion.service';
 import { ClientesService } from './clientes.service';
 import { ClienteDetalle, EstadoCuenta, GuiaCliente, Pagina, CobranzaCliente, CreditoCliente, MovimientosCredito } from './ficha-cliente.model';
+import { Icono } from '../shared/icono';
+import { EstadoCliente } from '../shared/estado-cliente';
 
 interface Estado<T> { dato: T | null; cargando: boolean; error: string; codigo: number }
 type Tab = 'guias' | 'pagos' | 'credito' | 'datos';
@@ -17,7 +19,7 @@ const paginaValida = <T>(dato: Pagina<T>, page: number): boolean => !!dato && Ar
   dato.content.length <= 20 && dato.page === page && dato.size === 20 && typeof dato.hasNext === 'boolean';
 
 @Component({
-  selector: 'app-ficha-cliente', imports: [CurrencyPipe, DatePipe, RouterLink, NgTemplateOutlet],
+  selector: 'app-ficha-cliente', imports: [CurrencyPipe, DatePipe, RouterLink, NgTemplateOutlet, Icono, EstadoCliente],
   templateUrl: './ficha-cliente.html', styleUrl: './ficha-cliente.css',
 })
 export class FichaCliente {

@@ -1,4 +1,6 @@
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Icono } from '../shared/icono';
+import { BarrasReporte } from './barras-reporte';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -10,14 +12,15 @@ import { ReportesNav } from './reportes-nav';
 import { BodySecretService, ResumenBodySecret } from './body-secret.service';
 
 @Component({
-  selector: 'app-body-secret', imports: [RouterLink, ReportesNav, DatePipe],
-  templateUrl: './body-secret.html', styleUrl: './body-secret.css',
+  selector: 'app-body-secret', imports: [RouterLink, ReportesNav, DatePipe, Icono, BarrasReporte],
+  templateUrl: './body-secret.html', styleUrls: ['./deudas.css', './body-secret.css'],
 })
 export class BodySecret {
   readonly api = inject(BodySecretService);
   private readonly auth = inject(AutenticacionService);
   private readonly destroyRef = inject(DestroyRef);
   readonly resumen = signal<ResumenBodySecret | null>(null);
+  readonly barrasEmpresas = computed(() => this.resumen()?.empresas.map(e => ({ etiqueta: e.razonSocial, importe: e.deudaPendiente })) ?? []);
   readonly cargando = signal(false);
   readonly error = signal('');
   readonly pen = penExacto;

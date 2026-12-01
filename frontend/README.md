@@ -1,4 +1,16 @@
-# Frontend Lionsun — Incrementos Angular 02 y 02.1
+# Frontend Lionsun
+
+## Rediseño visual V1
+
+Tema compartido, layout, Inicio con cuatro KPI y ranking de deudores, iconografía SVG, tablas y formularios. Se conservan contratos HTTP, rutas y permisos. Informes por incremento:
+
+- [Base visual y arranque](../dev/UX-VISUAL-01.md), [refinamiento de Inicio](../dev/UX-VISUAL-02.md) y [simplificación de Inicio](../dev/UX-VISUAL-03.md).
+- [Clientes y Ficha](../dev/UX-CORRECCION-CLIENTES-FICHA.md), [encabezados](../dev/UX-ENCABEZADOS-CLIENTES-FICHA.md) y [Guías](../dev/UX-GUIAS-V1.md).
+- [Cobranzas](../dev/UX-COBRANZAS-V1.md) y [Reportes con barras interactivas](../dev/UX-REPORTES-V1.md).
+
+La compilación de desarrollo y los ensayos Chrome con API simulada están documentados. El build de producción y el runner unitario Angular de este conjunto de cambios continúan pendientes por falta de RAM; no se declara aprobada integración SQL. La evolución temporal de ingresos requiere una serie diaria completa del backend y sigue pendiente, sin gráficos calculados desde páginas parciales. No se añadieron dependencias.
+
+Con recursos suficientes y el backend listo: `npm.cmd start` desde esta carpeta; abrir `http://localhost:4200/login`. El backend existente utiliza **8484** y el proxy Angular lo mantiene; no requiere cambios de variables para el tema. Las evidencias de los incrementos históricos que siguen no sustituyen la validación del nuevo diseño.
 
 ## Angular 02.2 — Rendimiento de Inicio
 

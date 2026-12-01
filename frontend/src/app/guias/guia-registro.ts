@@ -10,6 +10,7 @@ import { Cliente, ClientesService } from '../clientes/clientes.service';
 import { GuiaCliente } from '../clientes/ficha-cliente.model';
 import { fechaLima, rangoValido } from '../inicio/periodo';
 import { GuiasService } from './guias.service';
+import { Icono } from '../shared/icono';
 import { RegistroGuia, importeCanonico } from './registro-guia.model';
 
 const validarImporte = (c: AbstractControl): ValidationErrors | null => typeof c.value === 'string' && importeCanonico(c.value) ? null : { importe: true };
@@ -18,7 +19,7 @@ const validarDocenas = (c: AbstractControl): ValidationErrors | null =>
 const validarFecha = (c: AbstractControl): ValidationErrors | null =>
   typeof c.value === 'string' && rangoValido({ desde: c.value, hasta: c.value }) && c.value <= fechaLima() ? null : { fecha: true };
 
-@Component({ selector: 'app-guia-registro', imports: [ReactiveFormsModule, RouterLink, DatePipe],
+@Component({ selector: 'app-guia-registro', imports: [ReactiveFormsModule, RouterLink, DatePipe, Icono],
   templateUrl: './guia-registro.html', styleUrl: './guia-registro.css' })
 export class RegistroDeGuia {
   private readonly api = inject(GuiasService);

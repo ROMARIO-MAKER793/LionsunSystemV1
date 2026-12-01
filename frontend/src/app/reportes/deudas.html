@@ -8,12 +8,12 @@
     <label for="reporte-cliente">Buscar cliente por nombre
       <input id="reporte-cliente" name="nombre" [(ngModel)]="nombre" (ngModelChange)="cambiarNombre()" maxlength="120" autocomplete="off">
     </label>
-    <button type="submit" [disabled]="buscando()">{{ buscando() ? 'Buscando…' : 'Buscar cliente' }}</button>
+    <button class="primario" type="submit" [disabled]="buscando()"><app-icono nombre="buscar" />{{ buscando() ? 'Buscando…' : 'Buscar cliente' }}</button>
   </form>
   @if (errorBusqueda()) { <p role="alert">{{ errorBusqueda() }}</p> }
   @if (busquedaRealizada() && !buscando() && !errorBusqueda()) {
     <ul class="clientes">@for (c of clientes(); track c.id) {
-      <li><button type="button" (click)="seleccionar(c)">{{ c.nombre }} · {{ c.documento ?? 'Sin documento' }}{{ c.activo ? '' : ' · Inactivo' }}</button></li>
+      <li><button class="fila-cliente-visual" type="button" (click)="seleccionar(c)"><span class="icono-cliente"><app-icono nombre="clientes" /></span><span class="datos-cliente"><strong>{{ c.nombre }}</strong><small>{{ c.documento ?? 'Sin documento' }}{{ c.activo ? '' : ' · Inactivo' }}</small></span></button></li>
     } @empty { <li>Sin clientes para ese nombre.</li> }</ul>
     <div class="acciones"><button type="button" [disabled]="pageBusqueda === 0" (click)="buscar(pageBusqueda - 1)">Clientes anteriores</button>
       <span>Página {{ pageBusqueda + 1 }}</span><button type="button" [disabled]="!siguienteBusqueda()" (click)="buscar(pageBusqueda + 1)">Más clientes</button></div>
@@ -29,15 +29,17 @@
   @if (reporte(); as r) {
     <p>Consulta: <time>{{ r.fechaConsulta }}</time> · {{ r.zonaNegocio }}</p>
     <dl class="resumen">
-      <div><dt>Deuda vigente {{ r.filtros.clienteId === null ? 'global' : 'del cliente' }}</dt><dd>{{ pen(r.totales.deudaPendienteTotal) }}</dd></div>
-      <div><dt>Clientes deudores</dt><dd>{{ r.totales.cantidadClientesDeudores }}</dd></div>
-      <div><dt>Guías pendientes</dt><dd>{{ r.totales.cantidadGuiasPendientes }}</dd></div>
-      <div><dt>Crédito disponible de los deudores incluidos</dt><dd>{{ pen(r.totales.creditoDisponibleClientesDeudores) }}</dd></div>
+      <div><dt><span class="icono-indicador"><app-icono nombre="deuda" /></span>Deuda vigente {{ r.filtros.clienteId === null ? 'global' : 'del cliente' }}</dt><dd>{{ pen(r.totales.deudaPendienteTotal) }}</dd></div>
+      <div><dt><span class="icono-indicador"><app-icono nombre="clientes" /></span>Clientes deudores</dt><dd>{{ r.totales.cantidadClientesDeudores }}</dd></div>
+      <div><dt><span class="icono-indicador"><app-icono nombre="guias" /></span>Guías pendientes</dt><dd>{{ r.totales.cantidadGuiasPendientes }}</dd></div>
+      <div><dt><span class="icono-indicador"><app-icono nombre="monedas" /></span>Crédito disponible de los deudores incluidos</dt><dd>{{ pen(r.totales.creditoDisponibleClientesDeudores) }}</dd></div>
     </dl>
-    <h3>Antigüedad de la deuda</h3>
+    <app-barras-reporte titulo="Antigüedad de la deuda" [datos]="barrasAntiguedad()" [total]="r.totales.deudaPendienteTotal" [fecha]="r.fechaConsulta + ' · Lima'" />
+    <details class="detalle-tramos"><summary>Consultar cantidades de guías por tramo</summary>
     <dl class="tramos">@for (t of r.totales.tramos; track t.tramo) {
       <div><dt>{{ etiquetas[t.tramo] }}</dt><dd>{{ pen(t.importePendiente) }}<small>{{ t.cantidadGuiasPendientes }} guías pendientes</small></dd></div>
     }</dl>
+    </details>
     <h3>Clientes deudores</h3>
     <div class="tabla" role="region" aria-label="Clientes deudores" tabindex="0">
       <table><thead><tr><th scope="col">Cliente</th><th scope="col">Deuda pendiente</th><th scope="col">Guías pendientes</th><th scope="col">Crédito disponible</th><th scope="col">Entrega más antigua</th><th scope="col">Antigüedad máxima</th><th scope="col">Consulta</th></tr></thead><tbody>

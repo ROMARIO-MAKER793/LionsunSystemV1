@@ -13,9 +13,10 @@ export interface Resumen {
   consultadoEn: string; zonaNegocio: string;
 }
 export interface Tramo { tramo: string; importePendiente: number; cantidadGuiasPendientes: number }
+export interface UltimoPagoReal { fechaPago: string; cantidadPagosEnFecha: number; cantidadRevertidosEnFecha: number }
 export interface Deudores {
   totales: { tramos: Tramo[] };
-  clientes: { contenido: { clienteId: number; nombre: string; deudaPendienteTotal: number }[] };
+  clientes: { contenido: { clienteId: number; nombre: string; deudaPendienteTotal: number; ultimoPagoReal?: UltimoPagoReal | null }[] };
 }
 export interface Movimientos {
   movimientos: { contenido: { tipo: string; referenciaId: number; codigoPago: string; fechaEfectiva: string;

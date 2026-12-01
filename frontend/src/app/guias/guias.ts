@@ -2,6 +2,7 @@ import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { Icono } from '../shared/icono';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription, map } from 'rxjs';
@@ -10,7 +11,7 @@ import { Cliente, ClientesService } from '../clientes/clientes.service';
 import { GuiaCliente } from '../clientes/ficha-cliente.model';
 import { GuiasService, ConsultaGuias, consultaInicial } from './guias.service';
 
-@Component({ selector: 'app-guias', imports: [FormsModule, CurrencyPipe, DatePipe, RouterLink],
+@Component({ selector: 'app-guias', imports: [FormsModule, CurrencyPipe, DatePipe, RouterLink, Icono],
   templateUrl: './guias.html', styleUrl: './guias.css' })
 export class Guias {
   private readonly api = inject(GuiasService);

@@ -1,6 +1,7 @@
 import { Component, DestroyRef, HostListener, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { Icono } from '../shared/icono';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Subscription, finalize } from 'rxjs';
 import { AutenticacionService } from '../auth/autenticacion.service';
@@ -12,7 +13,7 @@ import { RegistroCobranzaService } from './registro-cobranza.service';
 import { GuiaParaCobro } from './registro-cobranza.model';
 import { AplicacionCreditoService, ComandoCredito, ReciboCredito } from './aplicacion-credito.service';
 
-@Component({selector:'app-aplicacion-credito',imports:[ReactiveFormsModule,RouterLink],templateUrl:'./aplicacion-credito.html',styleUrls:['./registro-cobranza.css','./aplicacion-credito.css']})
+@Component({selector:'app-aplicacion-credito',imports:[ReactiveFormsModule,RouterLink,Icono],templateUrl:'./aplicacion-credito.html',styleUrls:['./registro-cobranza.css','./operacion-cobranza.css','./aplicacion-credito.css']})
 export class AplicacionDeCredito {
   readonly api=inject(AplicacionCreditoService);
   private readonly lecturas=inject(RegistroCobranzaService);

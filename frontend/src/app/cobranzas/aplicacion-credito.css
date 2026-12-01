@@ -1,1 +1,12 @@
-.guias button{border:2px solid #5275a8;background:#f4f8ff}.guias button[aria-pressed=true]{background:#dbe9ff;border-color:#1454c4}.guias button:disabled{background:#eee}.guias{max-height:24rem}
+.identificacion-operacion { background: linear-gradient(145deg,#edf7f2,#fff 80%); border-color: #d8e9e4; }
+.icono-operacion { background: #e0f0e8; color: #286b65; }
+.identificacion-operacion p { color: #286b65; margin: 0; }
+.saldo-consultado { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; padding: 1rem 1.25rem; border: 1px solid #d8e9e4; border-radius: var(--radius-card); background: #f2f8f5; color: #286b65; }
+.saldo-consultado strong { font-size: 1.5rem; font-weight: 750; letter-spacing: -.035em; }
+.cliente-seleccionado { display: flex; align-items: center; gap: .65rem; background: #f2f8f5; color: #286b65; border-radius: var(--radius-control); padding: .85rem; }
+.cliente-seleccionado span { min-width: 0; }
+.guias button { border: 1px solid #d8e9e4; background: #f8fcfa; }
+.guias button[aria-pressed=true] { background: #edf7f2; border-color: #82b3a7; box-shadow: inset 3px 0 #286b65; }
+.guias button:disabled { background: var(--color-canvas); }
+.guias button > app-icono, h2 app-icono { color: #286b65; }
+.confirmacion { background: #edf7f2; border-color: #82b3a7; }

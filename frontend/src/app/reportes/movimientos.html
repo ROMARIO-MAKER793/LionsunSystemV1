@@ -5,7 +5,7 @@
   @if (buscando()) { <p role="status">Buscando clientes…</p> }
   @if (errorBusqueda()) { <p role="alert">{{ errorBusqueda() }}</p> }
   @if (busquedaRealizada() && !buscando() && !errorBusqueda()) {
-    <ul class="clientes">@for (c of clientes(); track c.id) { <li><button type="button" (click)="seleccionar(c)">{{ c.nombre }} · {{ c.documento ?? 'Sin documento' }}{{ c.activo ? '' : ' · Inactivo' }}</button></li> } @empty { <li>Sin clientes para ese nombre.</li> }</ul>
+    <ul class="clientes">@for (c of clientes(); track c.id) { <li><button class="fila-cliente-visual" type="button" (click)="seleccionar(c)"><span class="icono-cliente"><app-icono nombre="clientes" /></span><span class="datos-cliente"><strong>{{ c.nombre }}</strong><small>{{ c.documento ?? 'Sin documento' }}{{ c.activo ? '' : ' · Inactivo' }}</small></span></button></li> } @empty { <li>Sin clientes para ese nombre.</li> }</ul>
     <div class="acciones"><button [disabled]="pageClientes === 0" (click)="buscar(pageClientes - 1)">Clientes anteriores</button><span>Página {{ pageClientes + 1 }}</span><button [disabled]="!masClientes()" (click)="buscar(pageClientes + 1)">Más clientes</button></div>
   }
   @if (cliente(); as c) {
@@ -18,7 +18,7 @@
     @if (historial(); as h) {
       <div class="tabla" role="region" aria-label="Ajustes de guías" tabindex="0"><table><thead><tr><th scope="col">Guía</th><th scope="col">Movimiento</th><th scope="col">Monto del ajuste</th><th scope="col">Variación de obligación</th><th scope="col">Fecha efectiva</th><th scope="col">Responsable</th><th scope="col">Registro (Lima)</th><th scope="col">Detalle</th></tr></thead><tbody>
         @for (m of h.movimientos.contenido; track m.ajusteId) {
-          <tr><th scope="row"><a [routerLink]="['/app/guias',m.guiaId]">{{ m.numeroGuia }}</a></th><td>{{ tipos[m.tipo] }}</td><td>{{ pen(m.monto) }}</td><td>{{ pen(m.variacionObligacion) }}</td><td>{{ m.fechaEfectiva }}</td><td>{{ m.actor.nombre }}</td><td>{{ m.registradoEn | date:'dd/MM/yyyy HH:mm:ss':'-0500' }}</td><td><details><summary>Ver detalle</summary><p>Motivo: {{ m.motivo ?? 'No informado' }}</p><p>Operación {{ m.operacionId }} · {{ m.tipoOperacion }}</p><p>Secuencia {{ m.secuencia }}</p></details></td></tr>
+          <tr><th scope="row"><a [routerLink]="['/app/guias',m.guiaId]">{{ m.numeroGuia }}</a></th><td><span class="evento"><app-icono [nombre]="m.tipo === 'INICIAL' ? 'guias' : m.tipo === 'ANULACION' ? 'inactivo' : 'editar'" />{{ tipos[m.tipo] }}</span></td><td>{{ pen(m.monto) }}</td><td>{{ pen(m.variacionObligacion) }}</td><td>{{ m.fechaEfectiva }}</td><td>{{ m.actor.nombre }}</td><td>{{ m.registradoEn | date:'dd/MM/yyyy HH:mm:ss':'-0500' }}</td><td><details><summary>Ver detalle</summary><p>Motivo: {{ m.motivo ?? 'No informado' }}</p><p>Operación {{ m.operacionId }} · {{ m.tipoOperacion }}</p><p>Secuencia {{ m.secuencia }}</p></details></td></tr>
         } @empty { <tr><td colspan="8">Sin ajustes para este cliente y filtro.</td></tr> }
       </tbody></table></div>
       <div class="acciones"><button [disabled]="h.movimientos.page === 0" (click)="actualizar(h.movimientos.page - 1)">Anterior</button><span>{{ h.movimientos.totalElementos }} ajustes · {{ h.movimientos.totalPaginas }} páginas · Página {{ h.movimientos.page + 1 }}</span><button [disabled]="!h.movimientos.hasNext" (click)="actualizar(h.movimientos.page + 1)">Siguiente</button></div>

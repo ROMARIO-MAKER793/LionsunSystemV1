@@ -1,36 +1,43 @@
-<div class="acciones"><a routerLink="/app/clientes">← Regresar al listado</a>
-  <button type="button" (click)="actualizar()" [disabled]="!id() || !!aviso()">Actualizar ficha</button>
+<div class="acciones acciones-superiores"><a class="volver" routerLink="/app/clientes"><app-icono nombre="volver" />Volver a clientes</a>
+  <div class="acciones-cabecera-ficha">
+    <span class="contexto-comercial">PEN · America/Lima</span>
+    <button class="actualizar" type="button" (click)="actualizar()" [disabled]="!id() || !!aviso()"><app-icono nombre="actualizar" />Actualizar ficha</button>
+  </div>
 </div>
 @if (confirmacion()) { <p role="status">{{ confirmacion() }}</p> }
-@if (aviso()) { <p role="alert" class="error">{{ aviso() }}</p> }
+@if (aviso()) { <h1 class="sr-only">Información del cliente</h1><p role="alert" class="error">{{ aviso() }}</p> }
 @else {
   <ng-container *ngTemplateOutlet="estado; context: { $implicit: datos(), seccion: 'datos', texto: 'datos del cliente' }" />
   @if (datos().dato; as cliente) {
-    <div class="identidad"><strong>{{ cliente.nombre }}</strong><span>{{ cliente.documento || 'Sin documento' }}</span>
-      <span class="etiqueta">{{ cliente.activo ? 'Activo' : 'Inactivo' }}</span>
-    </div>
-    <div class="acciones">
-      @if (puedeEditar()) { <a [routerLink]="['/app/clientes', cliente.id, 'editar']">Editar datos</a> }
-      @if (puedeCambiarEstado()) { <a [routerLink]="['/app/clientes', cliente.id, 'estado']">{{ cliente.activo ? 'Desactivar cliente' : 'Reactivar cliente' }}</a> }
-    </div>
-  }
+    <header class="cabecera-cliente">
+      <div class="identidad"><span class="avatar-cliente"><app-icono nombre="clientes" /></span><div class="datos-identidad">
+        <h1>{{ cliente.nombre }}</h1>
+        <div class="documento-estado"><span class="documento"><span>Documento</span>{{ cliente.documento || 'Sin documento' }}</span><app-estado-cliente [activo]="cliente.activo" /></div>
+      </div></div>
+      <div class="acciones acciones-cliente">
+        @if (puedeEditar()) { <a [routerLink]="['/app/clientes', cliente.id, 'editar']"><app-icono nombre="editar" />Editar datos</a> }
+        @if (puedeCambiarEstado()) { <a class="accion-estado" [routerLink]="['/app/clientes', cliente.id, 'estado']"><app-icono [nombre]="cliente.activo ? 'inactivo' : 'verificado'" />{{ cliente.activo ? 'Desactivar cliente' : 'Reactivar cliente' }}</a> }
+      </div>
+    </header>
+  } @else { <h1 class="sr-only">Información del cliente</h1> }
   <ng-container *ngTemplateOutlet="estado; context: { $implicit: cuenta(), seccion: 'cuenta', texto: 'resumen de cuenta' }" />
   @if (cuenta().dato; as resumen) {
-    <div class="resumen" aria-label="Resumen financiero del cliente">
-      <article><span>Deuda actual</span><strong>{{ resumen.deudaPendienteTotal | currency:'PEN':'S/ ':'1.2-2' }}</strong></article>
-      <article><span>Crédito disponible</span><strong>{{ resumen.creditoDisponible | currency:'PEN':'S/ ':'1.2-2' }}</strong></article>
-      <article><span>Guías pendientes</span><strong>{{ resumen.cantidadGuiasPendientes }}</strong></article>
-      <article><span>Último pago vigente</span>@if (resumen.ultimoPago; as pago) {
+    <div class="resumen" role="group" aria-label="Resumen financiero del cliente">
+      <article><span class="icono-resumen"><app-icono nombre="deuda" /></span><span class="rotulo">Deuda actual</span><strong>{{ resumen.deudaPendienteTotal | currency:'PEN':'S/ ':'1.2-2' }}</strong><p class="contexto-kpi">Saldo pendiente de sus guías</p></article>
+      <article><span class="icono-resumen"><app-icono nombre="monedas" /></span><span class="rotulo">Crédito disponible</span><strong>{{ resumen.creditoDisponible | currency:'PEN':'S/ ':'1.2-2' }}</strong><p class="contexto-kpi">No se aplica automáticamente</p></article>
+      <article><span class="icono-resumen"><app-icono nombre="guias" /></span><span class="rotulo">Guías pendientes</span><strong>{{ resumen.cantidadGuiasPendientes }}</strong><p class="contexto-kpi">Guías con saldo pendiente</p></article>
+      <article><span class="icono-resumen"><app-icono nombre="cobranzas" /></span><span class="rotulo">Último pago vigente</span>@if (resumen.ultimoPago; as pago) {
         <strong>{{ pago.monto | currency:'PEN':'S/ ':'1.2-2' }}</strong>
         <small>{{ pago.fechaPago | date:'dd/MM/yyyy':'UTC' }} · {{ metodos[pago.metodoPago] || pago.metodoPago }}</small>
       } @else { <strong class="sin-pago">Sin pagos vigentes</strong> }</article>
     </div>
   }
+  <div class="informacion">
   <div class="pestanas" role="tablist" aria-label="Información del cliente">
     @for (tab of pestanas; track tab.id; let i = $index) {
       <button type="button" role="tab" [id]="'tab-'+tab.id" aria-controls="panel-ficha"
         [attr.aria-selected]="pestana() === tab.id" [tabIndex]="pestana() === tab.id ? 0 : -1"
-        (click)="seleccionar(tab.id)" (keydown)="teclado($event, i)">{{ tab.texto }}</button>
+        (click)="seleccionar(tab.id)" (keydown)="teclado($event, i)"><app-icono [nombre]="tab.id === 'guias' ? 'guias' : tab.id === 'pagos' ? 'cobranzas' : tab.id === 'credito' ? 'deuda' : 'clientes'" />{{ tab.texto }}</button>
     }
   </div>
   <section id="panel-ficha" role="tabpanel" [attr.aria-labelledby]="'tab-'+pestana()" tabindex="0">
@@ -41,7 +48,7 @@
           @if (!paginaGuias.content.length) { <p role="status">No hay guías en esta página.</p> }
           @else {
             <div class="tabla" tabindex="0" role="region" aria-label="Guías del cliente"><table>
-              <thead><tr><th>Número</th><th>Entrega</th><th>Importe vigente</th><th>Saldo pendiente</th><th>Estado</th></tr></thead>
+              <thead><tr><th scope="col">Número</th><th scope="col">Entrega</th><th scope="col">Importe vigente</th><th scope="col">Saldo pendiente</th><th scope="col">Estado</th></tr></thead>
               <tbody>@for (guia of paginaGuias.content; track guia.id) {
                 <tr><td><a [routerLink]="['/app/guias', guia.id]">{{ guia.numeroGuia }}</a></td><td>{{ guia.fechaEntrega | date:'dd/MM/yyyy':'UTC' }}</td>
                   <td>{{ guia.importeVigente | currency:'PEN':'S/ ':'1.2-2' }}</td><td>{{ guia.saldoPendiente | currency:'PEN':'S/ ':'1.2-2' }}</td><td>{{ guia.estado }}</td></tr>
@@ -70,7 +77,7 @@
             @if (!cobranza.pago.aplicaciones.length) { <p>Sin aplicaciones a guías.</p> }
             @else {
               <details><summary>Aplicaciones a guías ({{ cobranza.pago.aplicaciones.length }})</summary>
-                <div class="tabla" tabindex="0" role="region" aria-label="Aplicaciones del pago"><table><thead><tr><th>Guía</th><th>Fecha</th><th>Origen</th><th>Importe original</th><th>Aplicado neto</th></tr></thead>
+                <div class="tabla" tabindex="0" role="region" aria-label="Aplicaciones del pago"><table><thead><tr><th scope="col">Guía</th><th scope="col">Fecha</th><th scope="col">Origen</th><th scope="col">Importe original</th><th scope="col">Aplicado neto</th></tr></thead>
                   <tbody>@for (aplicacion of cobranza.pago.aplicaciones; track aplicacion.aplicacionId) {
                     <tr><td>{{ aplicacion.numeroGuia }}</td><td>{{ aplicacion.fechaAplicacion | date:'dd/MM/yyyy':'UTC' }}</td>
                       <td>{{ aplicacion.origen === 'INICIAL' ? 'Inicial' : 'Posterior' }} · {{ aplicacion.tipoOperacion }}</td>
@@ -95,7 +102,7 @@
           <p>Total disponible: <strong>{{ fuentes.creditoDisponibleTotal | currency:'PEN':'S/ ':'1.2-2' }}</strong></p>
           @if (!fuentes.content.length) { <p role="status">No hay pagos con crédito disponible en esta página.</p> }
           @else {
-            <div class="tabla" tabindex="0" role="region" aria-label="Fuentes de crédito"><table><thead><tr><th>Pago</th><th>Fecha</th><th>Importe original</th><th>Aplicado neto</th><th>Disponible</th></tr></thead>
+            <div class="tabla" tabindex="0" role="region" aria-label="Fuentes de crédito"><table><thead><tr><th scope="col">Pago</th><th scope="col">Fecha</th><th scope="col">Importe original</th><th scope="col">Aplicado neto</th><th scope="col">Disponible</th></tr></thead>
               <tbody>@for (fuente of fuentes.content; track fuente.pagoId) {
                 <tr><td>{{ fuente.codigoPago }}</td><td>{{ fuente.fechaPago | date:'dd/MM/yyyy':'UTC' }}</td><td>{{ fuente.montoOriginal | currency:'PEN':'S/ ':'1.2-2' }}</td>
                   <td>{{ fuente.aplicadoNeto | currency:'PEN':'S/ ':'1.2-2' }}</td><td>{{ fuente.disponible | currency:'PEN':'S/ ':'1.2-2' }}</td></tr>
@@ -109,7 +116,7 @@
         @if (movimientos().dato; as historial) {
           @if (!historial.content.length) { <p role="status">No hay movimientos en esta página.</p> }
           @else {
-            <div class="tabla" tabindex="0" role="region" aria-label="Movimientos de crédito"><table><thead><tr><th>Fecha</th><th>Evento</th><th>Pago</th><th>Guía (ID)</th><th>Importe del evento</th></tr></thead>
+            <div class="tabla" tabindex="0" role="region" aria-label="Movimientos de crédito"><table><thead><tr><th scope="col">Fecha</th><th scope="col">Evento</th><th scope="col">Pago</th><th scope="col">Guía (ID)</th><th scope="col">Importe del evento</th></tr></thead>
               <tbody>@for (movimiento of historial.content; track movimiento.tipo + ':' + movimiento.referenciaId) {
                 <tr><td>{{ movimiento.fechaEfectiva | date:'dd/MM/yyyy':'UTC' }}</td><td>{{ eventos[movimiento.tipo] || movimiento.tipo }}<small>{{ movimiento.tipoOperacion }}</small></td>
                   <td>{{ movimiento.codigoPago }}</td><td>{{ movimiento.guiaId ?? '—' }}</td><td>{{ movimiento.importe | currency:'PEN':'S/ ':'1.2-2' }}</td></tr>
@@ -122,7 +129,7 @@
         @if (datos().dato; as cliente) {
           <dl class="datos"><dt>Nombre</dt><dd>{{ cliente.nombre }}</dd><dt>Documento</dt><dd>{{ cliente.documento || 'No registrado' }}</dd>
             <dt>Teléfono</dt><dd>{{ cliente.telefono || 'No registrado' }}</dd><dt>Dirección</dt><dd>{{ cliente.direccion || 'No registrada' }}</dd>
-            <dt>Estado</dt><dd>{{ cliente.activo ? 'Activo' : 'Inactivo' }}</dd>
+            <dt>Estado</dt><dd><app-estado-cliente [activo]="cliente.activo" /></dd>
             <dt>Registro</dt><dd>{{ cliente.creadoEn | date:'dd/MM/yyyy HH:mm':'-0500' }}</dd>
             <dt>Última actualización</dt><dd>{{ cliente.actualizadoEn ? (cliente.actualizadoEn | date:'dd/MM/yyyy HH:mm':'-0500') : 'Sin actualizaciones' }}</dd>
           </dl>
@@ -130,6 +137,7 @@
       }
     }
   </section>
+  </div>
 }
 <ng-template #estado let-valor let-seccion="seccion" let-texto="texto">
   @if (valor.cargando) { <p role="status">Cargando {{ texto }}…</p> }
@@ -140,7 +148,7 @@
   </div> }
 </ng-template>
 <ng-template #paginador let-valor let-seccion="seccion">
-  <div class="paginacion"><button type="button" (click)="pagina(seccion, -1)" [disabled]="valor.page === 0">Anterior</button>
-    <span>Página {{ valor.page + 1 }}</span><button type="button" (click)="pagina(seccion, 1)" [disabled]="!valor.hasNext">Siguiente</button>
+  <div class="paginacion" role="group" [attr.aria-label]="'Paginación de '+seccion"><button type="button" (click)="pagina(seccion, -1)" [disabled]="valor.page === 0">Anterior</button>
+    <span aria-live="polite">Página {{ valor.page + 1 }}</span><button type="button" (click)="pagina(seccion, 1)" [disabled]="!valor.hasNext">Siguiente</button>
   </div>
 </ng-template>

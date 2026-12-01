@@ -2,6 +2,7 @@ import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { Icono } from '../shared/icono';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription } from 'rxjs';
@@ -9,7 +10,7 @@ import { AutenticacionService } from '../auth/autenticacion.service';
 import { Cliente, ClientesService } from '../clientes/clientes.service';
 import { CobranzaCliente } from '../clientes/ficha-cliente.model';
 
-@Component({ selector: 'app-cobranzas', imports: [FormsModule, CurrencyPipe, DatePipe, RouterLink],
+@Component({ selector: 'app-cobranzas', imports: [FormsModule, CurrencyPipe, DatePipe, RouterLink, Icono],
   templateUrl: './cobranzas.html', styleUrl: './cobranzas.css' })
 export class Cobranzas {
   private readonly api = inject(ClientesService);

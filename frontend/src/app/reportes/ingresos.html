@@ -21,7 +21,7 @@
     <form class="filtros" (ngSubmit)="buscar()"><label for="ingresos-cliente">Nombre del cliente<input id="ingresos-cliente" name="nombre" [(ngModel)]="nombre" (ngModelChange)="cambiarNombre()" maxlength="120" autocomplete="off"></label><button type="submit" [disabled]="buscando()">{{ buscando() ? 'Buscando…' : 'Buscar cliente' }}</button></form>
     @if (errorBusqueda()) { <p role="alert">{{ errorBusqueda() }}</p> }
     @if (busquedaRealizada() && !buscando() && !errorBusqueda()) {
-      <ul class="clientes">@for (c of clientes(); track c.id) { <li><button type="button" (click)="seleccionar(c)">{{ c.nombre }} · {{ c.documento ?? 'Sin documento' }}{{ c.activo ? '' : ' · Inactivo' }}</button></li> } @empty { <li>Sin clientes para ese nombre.</li> }</ul>
+      <ul class="clientes">@for (c of clientes(); track c.id) { <li><button class="fila-cliente-visual" type="button" (click)="seleccionar(c)"><span class="icono-cliente"><app-icono nombre="clientes" /></span><span class="datos-cliente"><strong>{{ c.nombre }}</strong><small>{{ c.documento ?? 'Sin documento' }}{{ c.activo ? '' : ' · Inactivo' }}</small></span></button></li> } @empty { <li>Sin clientes para ese nombre.</li> }</ul>
       <div class="acciones"><button type="button" [disabled]="pageBusqueda === 0" (click)="buscar(pageBusqueda - 1)">Clientes anteriores</button><span>Página {{ pageBusqueda + 1 }}</span><button type="button" [disabled]="!siguienteBusqueda()" (click)="buscar(pageBusqueda + 1)">Más clientes</button></div>
     }
   </details>
@@ -41,17 +41,21 @@
   @if (reporte(); as r) {
     <p class="periodo-aplicado">Período consultado: <time>{{ r.periodo.desde }}</time> al <time>{{ r.periodo.hasta }}</time> · {{ r.zonaNegocio }} · PEN</p>
     <dl class="resumen">
-      <div><dt>Pagos recibidos</dt><dd>{{ pen(r.totales.bruto) }}</dd></div>
-      <div><dt>Reversiones efectivas</dt><dd>{{ pen(r.totales.reversiones) }}</dd></div>
-      <div><dt>Ingreso neto</dt><dd>{{ pen(r.totales.neto) }}</dd></div>
-      <div><dt>Cantidad de ingresos de pago</dt><dd>{{ r.totales.cantidadIngresos }}</dd></div>
-      <div><dt>Cantidad de reversiones</dt><dd>{{ r.totales.cantidadReversiones }}</dd></div>
+      <div><dt><span class="icono-indicador"><app-icono nombre="cobranzas" /></span>Pagos recibidos</dt><dd>{{ pen(r.totales.bruto) }}</dd></div>
+      <div><dt><span class="icono-indicador"><app-icono nombre="volver" /></span>Reversiones efectivas</dt><dd>{{ pen(r.totales.reversiones) }}</dd></div>
+      <div><dt><span class="icono-indicador"><app-icono nombre="deuda" /></span>Ingreso neto</dt><dd>{{ pen(r.totales.neto) }}</dd></div>
+      <div><dt><span class="icono-indicador"><app-icono nombre="guias" /></span>Cantidad de ingresos de pago</dt><dd>{{ r.totales.cantidadIngresos }}</dd></div>
+      <div><dt><span class="icono-indicador"><app-icono nombre="reportes" /></span>Cantidad de reversiones</dt><dd>{{ r.totales.cantidadReversiones }}</dd></div>
     </dl>
+    <section class="evolucion-pendiente" aria-label="Disponibilidad de evolución diaria"><app-icono nombre="reportes" /><div>
+      @if (r.totales.cantidadIngresos === 0 && r.totales.cantidadReversiones === 0) { <h3>Sin movimientos en este período</h3><p>No hay pagos ni reversiones para los filtros consultados.</p> }
+      @else { <h3>Evolución diaria no disponible</h3><p>Consulta los totales del período y su desglose. La gráfica por fechas está pendiente de una serie completa.</p> }
+    </div></section>
     @if (r.vista === 'MOVIMIENTOS') {
       <h3>Movimientos del período</h3>
       <div class="tabla" role="region" aria-label="Movimientos de ingresos" tabindex="0"><table><thead><tr><th scope="col">Fecha efectiva</th><th scope="col">Movimiento</th><th scope="col">Pago y cliente</th><th scope="col">Método</th><th scope="col">Cobrador</th><th scope="col">Efecto en el período</th><th scope="col">Estado actual del pago</th></tr></thead><tbody>
         @for (e of r.movimientos.contenido; track e.tipo + ':' + e.referenciaId) {
-          <tr><td>{{ e.fechaEfectiva }}</td><td>{{ e.tipo === 'INGRESO_PAGO' ? 'Ingreso original' : 'Reversión' }}</td>
+          <tr><td>{{ e.fechaEfectiva }}</td><td><span class="evento"><app-icono [nombre]="e.tipo === 'INGRESO_PAGO' ? 'cobranzas' : 'volver'" />{{ e.tipo === 'INGRESO_PAGO' ? 'Ingreso original' : 'Reversión' }}</span></td>
             <td>{{ e.codigoPago }}<small><a [routerLink]="['/app/clientes', e.cliente.id]">{{ e.cliente.nombre }}</a></small>
               <details><summary>Ver detalle</summary><dl><dt>Importe original</dt><dd>{{ pen(e.montoOriginal) }}</dd><dt>Fecha del pago original</dt><dd>{{ e.fechaPagoOriginal }}</dd><dt>Cobranza</dt><dd>{{ e.cobranzaId }}</dd><dt>{{ e.tipo === 'INGRESO_PAGO' ? 'Registró el ingreso' : 'Registró la reversión' }}</dt><dd>{{ e.actor.nombre }}</dd>@if (e.referenciaExterna) { <dt>Referencia</dt><dd>{{ e.referenciaExterna }}</dd> }</dl></details>
             </td><td>{{ etiquetasMetodo[e.metodoPago] }}</td><td>{{ e.cobrador.nombre }}</td><td>{{ pen(e.importeNeto) }}</td><td>{{ e.estadoPagoActual === 'VIGENTE' ? 'Vigente' : 'Revertido' }}</td></tr>

@@ -40,7 +40,8 @@ export function simulacionIngresos() {
     if(path.startsWith('/api/auth/'))return base.responder(r,u);
     fallos.push('Solicitud inesperada '+r.method+' '+path);return devolver({},405);
   }
-  async function ejecutar({comando,evaluar,esperar,assert}) {
+  async function ejecutar({comando,evaluar,esperar,assert,capturar}) {
+    const captura=async(etapa,selector)=>{if(capturar)await capturar({comando,evaluar,esperar,assert},etapa,selector);};
     await comando('Page.navigate',{url:'http://localhost:4200/app/reportes'});
     await esperar(()=>evaluar("!!document.querySelector('app-reportes-nav a[href=\"/app/reportes/ingresos\"]')"));
     await evaluar("document.querySelector('app-reportes-nav a[href=\"/app/reportes/ingresos\"]').click()");
@@ -49,6 +50,9 @@ export function simulacionIngresos() {
     const input=(id,value)=>evaluar(`{const e=document.getElementById(${JSON.stringify(id)});e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input'));}`);
     const rango=async(desde,hasta)=>{await input('ingresos-desde',desde);await input('ingresos-hasta',hasta);await click('Consultar');};
     await rango('2026-11-01','2026-11-30');await esperar(()=>evaluar("document.querySelector('.resumen')?.textContent.includes('S/ 160.00')"));
+    await captura('ingresos-periodo');
+    await captura('ingresos-indicadores','.resumen');
+    assert(await evaluar("!document.querySelector('app-ingresos app-barras-reporte')&&document.querySelector('.evolucion-pendiente').textContent.includes('no disponible')"),'Se inventó una serie temporal');
     if(process.argv.includes('--csv')) {
       await evaluar("window.csvCapturados=[];URL.createObjectURL=b=>{window.csvCapturados.push(b);return 'blob:simulado'};URL.revokeObjectURL=()=>{};HTMLAnchorElement.prototype.click=function(){if(!this.download)throw Error('Enlace inesperado')}");
       for(const width of [1280,375,320]){await comando('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<760});assert(await evaluar('document.documentElement.scrollWidth<=innerWidth'),'CSV desborda');}
@@ -66,7 +70,8 @@ export function simulacionIngresos() {
     assert(await evaluar("document.querySelector('.resumen').textContent.includes('S/ 60.00') && document.querySelector('.resumen').textContent.includes('S/ 0.00')"),'Reversión descontada del período incorrecto');
     const antes=peticiones.length;await rango('2026-12-01','2026-11-01');await esperar(()=>evaluar("document.querySelector('app-ingresos .error')?.textContent.includes('fechas válidas')"));assert(peticiones.length===antes,'Rango inválido enviado');
     await rango('2026-11-01','2026-11-30');await esperar(()=>evaluar("!!document.querySelector('.resumen')"));
-    await click('Por método');await esperar(()=>evaluar("document.querySelector('app-ingresos h3')?.textContent.includes('método')"));
+    await click('Por método');await esperar(()=>evaluar("document.querySelector('app-ingresos > h3')?.textContent.includes('método')"));
+    await captura('ingresos-metodos','app-ingresos > h3');
     assert(await evaluar("document.querySelector('app-ingresos tbody').textContent.includes('Transferencia BCP') && document.querySelectorAll('app-ingresos tbody tr').length===4"),'Métodos agrupados');
     await click('Por cobrador');await esperar(()=>evaluar("!!document.querySelector('app-ingresos button[aria-label=\"Filtrar por cobrador Cobrador original\"]')"));
     await evaluar("document.querySelector('app-ingresos button[aria-label=\"Filtrar por cobrador Cobrador original\"]').focus()");
@@ -83,6 +88,7 @@ export function simulacionIngresos() {
     siguienteError=503;await click('Actualizar');await esperar(()=>evaluar("document.querySelector('app-ingresos .error')?.textContent.includes('no está disponible')"));await click('Actualizar');await esperar(()=>evaluar("!!document.querySelector('.resumen')"));
     siguienteError=403;await click('Actualizar');await esperar(()=>evaluar("document.querySelector('app-ingresos .error')?.textContent.includes('permiso')"));
     await rango('2099-01-01','2099-01-02');await esperar(()=>evaluar("document.querySelector('app-ingresos tbody')?.textContent.includes('Sin movimientos')"));
+    await captura('ingresos-sin-movimientos','.resumen');
     base.perfil('LECTOR');await comando('Page.navigate',{url:'http://localhost:4200/app/reportes/ingresos'});await esperar(()=>evaluar("!!document.querySelector('app-ingresos .resumen') && document.querySelector('.cuenta').textContent.includes('LECTOR')"));
     base.perfil('VENDEDOR');const reportes=()=>peticiones.filter(p=>p.path.startsWith('/api/admin/reportes')).length;const consultas=reportes();await comando('Page.navigate',{url:'http://localhost:4200/app/reportes/ingresos'});await esperar(()=>evaluar("document.querySelector('app-ingresos')?.textContent.includes('No tienes permiso')"));assert(reportes()===consultas,'VENDEDOR consultó reporte');
     base.perfil('LECTOR');await comando('Page.navigate',{url:'http://localhost:4200/app/reportes/ingresos'});await esperar(()=>evaluar("!!document.querySelector('app-ingresos .resumen')"));await evaluar("document.querySelector('.menu').click()");await esperar(()=>evaluar("!!document.querySelector('dialog .salir')"));await evaluar("document.querySelector('dialog .salir').click()");await esperar(()=>evaluar("location.pathname==='/login' && !document.querySelector('app-ingresos')"));

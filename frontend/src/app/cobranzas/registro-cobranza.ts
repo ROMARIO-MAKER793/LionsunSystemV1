@@ -2,6 +2,7 @@ import { Component, DestroyRef, HostListener, inject, signal } from '@angular/co
 import { DatePipe } from '@angular/common';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { Icono } from '../shared/icono';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription, finalize, map, takeUntil } from 'rxjs';
@@ -13,8 +14,8 @@ import { penExacto } from '../guias/operacion-guia.model';
 import { GuiaParaCobro, MetodoPago, ReciboCobranza, RegistroCobranza, metodosPago } from './registro-cobranza.model';
 import { RegistroCobranzaService } from './registro-cobranza.service';
 
-@Component({ selector: 'app-registro-cobranza', imports: [ReactiveFormsModule, RouterLink, DatePipe],
-  templateUrl: './registro-cobranza.html', styleUrl: './registro-cobranza.css' })
+@Component({ selector: 'app-registro-cobranza', imports: [ReactiveFormsModule, RouterLink, DatePipe, Icono],
+  templateUrl: './registro-cobranza.html', styleUrls: ['./registro-cobranza.css', './operacion-cobranza.css'] })
 export class RegistroDeCobranza {
   readonly api = inject(RegistroCobranzaService);
   private readonly clientesApi = inject(ClientesService);

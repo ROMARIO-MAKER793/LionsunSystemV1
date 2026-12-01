@@ -1,30 +1,34 @@
-@if (puedeRegistrar()) { <p><a routerLink="/app/cobranzas/nueva">Nueva cobranza</a></p> }
-@if (puedeRegistrar()) { <p><a class="accion-credito" routerLink="/app/cobranzas/aplicar-credito">Aplicar crédito existente</a></p> }
+<header class="cabecera-modulo"><div><h1>Cobranzas</h1><p>Consulta pagos y administra cobranzas</p></div><span class="contexto-comercial">PEN · America/Lima</span></header>
+<div class="operaciones-principales">
+@if (puedeRegistrar()) { <a class="accion-nueva" routerLink="/app/cobranzas/nueva"><span class="icono-operacion"><app-icono nombre="cobranzas" /></span><span><strong>Nueva cobranza</strong><small>Registrar dinero recibido</small></span></a> }
+@if (puedeRegistrar()) { <a class="accion-credito" routerLink="/app/cobranzas/aplicar-credito"><span class="icono-operacion"><app-icono nombre="monedas" /></span><span><strong>Aplicar crédito existente</strong><small>Usar dinero recibido anteriormente</small></span></a> }
+</div>
+<section class="consulta-clientes" aria-label="Buscar y seleccionar cliente">
 <form class="busqueda" (ngSubmit)="buscar()">
   <label for="cobranza-cliente">Nombre del cliente<input id="cobranza-cliente" name="cliente" type="search" [(ngModel)]="nombre" autocomplete="off"></label>
-  <button type="submit">Buscar clientes</button><button type="button" (click)="limpiar()">Limpiar</button>
+  <button class="primario" type="submit"><app-icono nombre="buscar" />Buscar clientes</button><button type="button" (click)="limpiar()">Limpiar</button>
 </form>
 @if (buscando()) { <p role="status">Buscando clientes…</p> }
 @if (errorClientes()) { <p class="error" role="alert">{{ errorClientes() }} <button type="button" (click)="buscar(paginaClientes(), true, true)">Reintentar búsqueda</button></p> }
 @if (buscado()) {
   <ul class="clientes" aria-label="Seleccionar cliente">@for (c of clientes(); track c.id) {
-    <li><button type="button" (click)="seleccionar(c)" [attr.aria-pressed]="cliente()?.id === c.id">{{ c.nombre }}{{ c.activo ? '' : ' · Inactivo' }}</button></li>
+    <li><button class="fila-cliente-visual" type="button" (click)="seleccionar(c)" [attr.aria-pressed]="cliente()?.id === c.id"><span class="icono-cliente"><app-icono nombre="clientes" /></span><span class="datos-cliente"><strong>{{ c.nombre }}</strong><small>{{ c.documento || 'Sin documento' }}{{ c.activo ? '' : ' · Inactivo' }}</small></span><span class="indicador-seleccion"><app-icono [nombre]="cliente()?.id === c.id ? 'verificado' : 'buscar'" />@if (cliente()?.id === c.id) { <span>Seleccionado</span> }</span></button></li>
   } @empty { <li>No hay clientes en esta página.</li> }</ul>
-  <div class="acciones"><button type="button" (click)="cambiarPaginaClientes(-1)" [disabled]="paginaClientes() === 0 || buscando()">Clientes anteriores</button><span>Página {{ paginaClientes() + 1 }}</span><button type="button" (click)="cambiarPaginaClientes(1)" [disabled]="clientes().length < 20 || buscando()">Clientes siguientes</button></div>
+  <div class="acciones paginacion"><button type="button" (click)="cambiarPaginaClientes(-1)" [disabled]="paginaClientes() === 0 || buscando()">Clientes anteriores</button><span>Página {{ paginaClientes() + 1 }}</span><button type="button" (click)="cambiarPaginaClientes(1)" [disabled]="clientes().length < 20 || buscando()">Clientes siguientes</button></div>
 }
+</section>
 @if (cliente(); as c) {
-  <div class="acciones"><h2><a [routerLink]="['/app/clientes', c.id]">{{ c.nombre }}</a></h2><button type="button" (click)="cargar(true)" [disabled]="cargando()">Actualizar</button></div>
-} @else { <p>Busca y selecciona un cliente para consultar sus cobranzas.</p> }
-<p class="ayuda">Cada tarjeta muestra un pago original. Sus aplicaciones distribuyen ese dinero; no son ingresos nuevos. El crédito sobrante no se presenta como otro pago. No se calculan totales de páginas.</p>
+  <div class="cliente-historial acciones"><div class="fila-cliente-visual"><span class="icono-cliente"><app-icono nombre="clientes" /></span><div class="datos-cliente"><span class="rotulo">Historial del cliente</span><h2><a [routerLink]="['/app/clientes', c.id]">{{ c.nombre }}</a></h2><small>{{ c.documento || 'Sin documento' }} · {{ c.activo ? 'Activo' : 'Inactivo' }}</small></div></div><button type="button" (click)="cargar(true)" [disabled]="cargando()"><app-icono nombre="actualizar" />Actualizar</button></div>
+  <p class="ayuda aviso-financiero">Cada pago es un ingreso original. Sus aplicaciones y el crédito sobrante no son ingresos adicionales.</p>
+} @else { <p class="vacio">Busca y selecciona un cliente para consultar sus cobranzas.</p> }
 @if (cargando()) { <p role="status">Consultando cobranzas…</p> }
 @if (error()) { <p class="error" role="alert">{{ error() }} @if (cliente()) { <button type="button" (click)="cargar(true)">Reintentar cobranzas</button> }</p> }
 @if (consultado() && !filas().length) { <p role="status">No hay cobranzas en esta página del cliente.</p> }
 @for (c of filas(); track c.cobranzaId) {
   <article class="pago">
-    @if(puedeRevertir() && c.pago.estado === 'VIGENTE'){<p><a [routerLink]="['/app/cobranzas',c.cobranzaId,'revertir']">Revertir pago completo</a></p>}
-    <div class="acciones"><strong>{{ c.pago.codigoPago }}</strong><span>{{ c.pago.estado === 'REVERTIDO' ? 'Pago revertido' : 'Pago vigente' }}</span></div>
-    <p>Importe recibido original: <strong class="importe">{{ c.pago.monto | currency:'PEN':'S/ ':'1.2-2' }}</strong></p>
-    <p>{{ metodos[c.pago.metodoPago] }} · Pago del {{ c.pago.fechaPago | date:'dd/MM/yyyy' }}</p>
+    <div class="cabecera-pago"><span class="codigo-pago"><span class="icono-pago"><app-icono nombre="cobranzas" /></span><strong>{{ c.pago.codigoPago }}</strong></span><span class="estado-pago" [class.revertido]="c.pago.estado === 'REVERTIDO'"><app-icono [nombre]="c.pago.estado === 'REVERTIDO' ? 'inactivo' : 'verificado'" />{{ c.pago.estado === 'REVERTIDO' ? 'Pago revertido' : 'Pago vigente' }}</span></div>
+    <div class="resumen-pago"><p><span class="rotulo">Importe recibido original</span><strong class="importe">{{ c.pago.monto | currency:'PEN':'S/ ':'1.2-2' }}</strong></p>
+    <p class="fecha-metodo"><span><app-icono nombre="cobranzas" />{{ metodos[c.pago.metodoPago] }}</span><span><app-icono nombre="calendario" />Pago del {{ c.pago.fechaPago | date:'dd/MM/yyyy' }}</span></p></div>
     <p class="ayuda">Responsable: {{ c.responsable.nombre }} · Registro: {{ c.registradoEn | date:'dd/MM/yyyy HH:mm':'-0500' }} (Lima).</p>
     @if (c.pago.reversion; as r) { <p class="reversion">Reversión efectiva {{ r.fechaEfectiva | date:'dd/MM/yyyy' }} · {{ r.actorNombre }} · {{ r.motivo }}. El importe original se conserva como antecedente, no como dinero vigente.</p> }
     <details><summary>Aplicaciones a guías ({{ c.pago.aplicaciones.length }})</summary>
@@ -35,6 +39,7 @@
         </div>
       } @empty { <p>Este pago no tiene aplicaciones registradas.</p> }
     </details>
+    @if(puedeRevertir() && c.pago.estado === 'VIGENTE'){<p class="accion-administrativa"><a [routerLink]="['/app/cobranzas',c.cobranzaId,'revertir']"><app-icono nombre="volver" />Revertir pago completo</a></p>}
   </article>
 }
-@if (consultado()) { <div class="acciones" aria-label="Paginación de cobranzas"><button type="button" (click)="pagina(-1)" [disabled]="page() === 0 || cargando()">Anterior</button><span>Página {{ page() + 1 }}</span><button type="button" (click)="pagina(1)" [disabled]="!hasNext() || cargando()">Siguiente</button></div> }
+@if (consultado()) { <div class="acciones paginacion" aria-label="Paginación de cobranzas"><button type="button" (click)="pagina(-1)" [disabled]="page() === 0 || cargando()">Anterior</button><span>Página {{ page() + 1 }}</span><button type="button" (click)="pagina(1)" [disabled]="!hasNext() || cargando()">Siguiente</button></div> }

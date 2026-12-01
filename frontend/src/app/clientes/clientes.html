@@ -1,32 +1,50 @@
-@if (puedeCrear()) { <p><a class="cliente-link" routerLink="/app/clientes/nuevo">Nuevo cliente</a></p> }
+﻿<header class="cabecera-clientes">
+  <div><h1>Clientes</h1><p>Consulta y administra tus clientes</p></div>
+  <div class="acciones-cabecera-clientes">
+    <span class="contexto-comercial">PEN · America/Lima</span>
+    @if (puedeCrear()) { <a class="nuevo-cliente primario" routerLink="/app/clientes/nuevo"><app-icono nombre="suma" />Nuevo cliente</a> }
+  </div>
+</header>
 <form class="busqueda" (ngSubmit)="buscar()" aria-label="Buscar clientes">
-  <label>Nombre<input name="nombre" [(ngModel)]="nombre" type="search" autocomplete="off" placeholder="Parte del nombre"></label>
-  <label>Documento exacto<input name="documento" [(ngModel)]="documento" type="search" autocomplete="off"></label>
-  <button class="primario" type="submit">Buscar</button>
-  <button type="button" (click)="limpiarBusqueda()">Limpiar búsqueda</button>
-  <button type="button" (click)="cargar(true)" [disabled]="cargando()">Actualizar</button>
+  <label>Nombre parcial<input name="nombre" [(ngModel)]="nombre" type="search" autocomplete="off" placeholder="Escribe parte del nombre"></label>
+  <label>Documento exacto<input name="documento" [(ngModel)]="documento" type="search" autocomplete="off" placeholder="Número de documento"></label>
+  <div class="acciones-busqueda">
+    <button class="primario" type="submit"><app-icono nombre="buscar" />Buscar</button>
+    <button class="limpiar" type="button" aria-label="Limpiar búsqueda" (click)="limpiarBusqueda()">Limpiar</button>
+  </div>
+  <p class="ayuda">Los filtros se combinan. Se incluyen clientes activos e inactivos.</p>
 </form>
-<p class="ayuda">Los filtros se combinan. Se incluyen clientes activos e inactivos.</p>
-@if (cargando()) { <p role="status">Cargando clientes…</p> }
-@else if (error()) {
-  <div class="error" role="alert">{{ error() }}
-    @if (codigo() !== 401 && codigo() !== 403) { <button type="button" (click)="cargar(true)">Reintentar</button> }
+<section class="listado" aria-labelledby="titulo-listado" [attr.aria-busy]="cargando()">
+  <div class="cabecera-listado">
+    <h2 id="titulo-listado">Listado de clientes</h2>
+    <button class="actualizar" type="button" (click)="cargar(true)" [disabled]="cargando()"><app-icono nombre="actualizar" />Actualizar</button>
   </div>
-} @else if (!filas().length) {
-  <p role="status">No hay clientes en esta página con los filtros aplicados.</p>
-} @else {
-  <div class="tabla" role="region" aria-label="Listado de clientes" tabindex="0">
-    <table><thead><tr><th scope="col">Nombre</th><th scope="col">Documento</th><th scope="col">Estado</th></tr></thead>
-      <tbody>@for (cliente of filas(); track cliente.id) {
-        <tr><td><a class="cliente-link" [routerLink]="['/app/clientes', cliente.id]">{{ cliente.nombre }}</a></td><td>{{ cliente.documento || 'Sin documento' }}</td>
-          <td><span [class.inactivo]="!cliente.activo">{{ cliente.activo ? 'Activo' : 'Inactivo' }}</span></td></tr>
-      }</tbody>
-    </table>
-  </div>
-}
-<div class="paginacion" aria-label="Paginación de clientes">
-  <button type="button" (click)="pagina(-1)" [disabled]="consulta().page === 0 || cargando() || !!error()">Anterior</button>
-  <span aria-live="polite">Página {{ consulta().page + 1 }}@if (!cargando() && !error()) { · {{ filas().length }} resultados en esta página }</span>
-  <button type="button" (click)="pagina(1)" [disabled]="!siguiente()">Siguiente</button>
-  <label>Por página<select name="tamano" [(ngModel)]="tamano" (ngModelChange)="buscar()"><option [ngValue]="20">20</option><option [ngValue]="50">50</option><option [ngValue]="100">100</option></select></label>
-</div>
+  @if (cargando()) { <div class="estado-listado" role="status"><app-icono nombre="clientes" /><p>Cargando clientes…</p></div> }
+  @else if (error()) {
+    <div class="error" role="alert">{{ error() }}
+      @if (codigo() !== 401 && codigo() !== 403) { <button type="button" (click)="cargar(true)">Reintentar</button> }
+    </div>
+  } @else if (!filas().length) {
+    <div class="estado-listado vacio" role="status"><app-icono nombre="clientes" /><p>No hay clientes en esta página con los filtros aplicados.</p></div>
+  } @else {
+    <div class="tabla" role="region" aria-label="Listado de clientes" tabindex="0">
+      <table><thead><tr><th scope="col">Nombre</th><th scope="col">Documento</th><th scope="col">Estado</th></tr></thead>
+        <tbody>@for (cliente of filas(); track cliente.id) {
+          <tr>
+            <td class="nombre"><div class="identidad-cliente"><span class="icono-cliente"><app-icono nombre="clientes" /></span><a class="cliente-link" [routerLink]="['/app/clientes', cliente.id]">{{ cliente.nombre }}</a></div></td>
+            <td class="documento"><span class="etiqueta-movil" aria-hidden="true">Documento</span>{{ cliente.documento || 'Sin documento' }}</td>
+            <td class="estado-dato"><app-estado-cliente [activo]="cliente.activo" /></td>
+          </tr>
+        }</tbody>
+      </table>
+    </div>
+  }
+  <footer class="paginacion" role="group" aria-label="Paginación de clientes">
+    <span class="pagina-actual" aria-live="polite">Página {{ consulta().page + 1 }}@if (!cargando() && !error()) { · {{ filas().length }} resultados en esta página }</span>
+    <div class="controles-pagina">
+      <button type="button" (click)="pagina(-1)" [disabled]="consulta().page === 0 || cargando() || !!error()">Anterior</button>
+      <button type="button" (click)="pagina(1)" [disabled]="!siguiente()">Siguiente</button>
+    </div>
+    <label>Por página<select name="tamano" [(ngModel)]="tamano" (ngModelChange)="buscar()"><option [ngValue]="20">20</option><option [ngValue]="50">50</option><option [ngValue]="100">100</option></select></label>
+  </footer>
+</section>

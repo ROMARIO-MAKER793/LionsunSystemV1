@@ -1,5 +1,11 @@
-@if (puedeCrear()) { <p><a class="nueva" routerLink="/app/guias/nueva">Nueva guía</a></p> }
-<div class="modos" aria-label="Tipo de búsqueda">
+<header class="cabecera-modulo">
+  <h1>Guías</h1>
+  <div class="acciones-cabecera-modulo"><span class="contexto-comercial">PEN · America/Lima</span>
+    @if (puedeCrear()) { <a class="nueva primario" routerLink="/app/guias/nueva"><app-icono nombre="suma" />Nueva guía</a> }
+  </div>
+</header>
+<section class="consulta" aria-label="Búsqueda de guías">
+<div class="modos" role="group" aria-label="Tipo de búsqueda">
   <button type="button" [attr.aria-pressed]="consulta().modo === 'numero'" (click)="elegirModo('numero')">Por número</button>
   <button type="button" [attr.aria-pressed]="consulta().modo === 'cliente'" (click)="elegirModo('cliente')">Por cliente</button>
 </div>
@@ -7,8 +13,8 @@
   <form class="busqueda" (ngSubmit)="buscarNumero()" novalidate>
     <label for="guia-numero">Número de guía<input id="guia-numero" name="numero" [(ngModel)]="numero" type="text" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="000001" aria-describedby="ayuda-numero" [attr.aria-invalid]="!!validacion()"></label>
     <button class="primario" type="submit">Buscar guía</button>
+    <p id="ayuda-numero" class="ayuda">Número exacto de seis dígitos. Conserva los ceros iniciales.</p>
   </form>
-  <p id="ayuda-numero" class="ayuda">Número exacto de seis dígitos. Conserva los ceros iniciales.</p>
 } @else {
   <form class="busqueda" (ngSubmit)="buscarClientes()">
     <label for="guia-cliente">Nombre del cliente<input id="guia-cliente" name="cliente" [(ngModel)]="nombreCliente" type="search" autocomplete="off" placeholder="Parte del nombre"></label>
@@ -22,18 +28,20 @@
     @if (!clientes().length) { <p role="status">No hay clientes en esta página.</p> }
     @else {
       <ul class="clientes" aria-label="Seleccionar cliente">@for (c of clientes(); track c.id) {
-        <li><button type="button" (click)="seleccionar(c)" [attr.aria-pressed]="consulta().clienteId === c.id">{{ c.nombre }} · {{ c.documento || 'Sin documento' }}{{ c.activo ? '' : ' · Inactivo' }}</button></li>
+        <li><button class="fila-cliente-visual" type="button" (click)="seleccionar(c)" [attr.aria-pressed]="consulta().clienteId === c.id"><span class="icono-cliente"><app-icono nombre="clientes" /></span><span class="datos-cliente"><strong>{{ c.nombre }}</strong><small>{{ c.documento || 'Sin documento' }}{{ c.activo ? '' : ' · Inactivo' }}</small></span><app-icono [nombre]="consulta().clienteId === c.id ? 'verificado' : 'buscar'" /></button></li>
       }</ul>
     }
     <div class="paginacion"><button type="button" (click)="paginaClientes(-1)" [disabled]="clientesPagina() === 0">Clientes anteriores</button>
       <span>Página {{ clientesPagina() + 1 }}</span><button type="button" (click)="paginaClientes(1)" [disabled]="clientes().length < 20">Clientes siguientes</button></div>
   }
-  @if (consulta().clienteId) { <p>Cliente seleccionado: <strong>{{ cliente()?.nombre || ('ID ' + consulta().clienteId) }}</strong></p> }
+  @if (consulta().clienteId) { <p class="seleccionado"><app-icono nombre="verificado" /><span>Cliente seleccionado: <strong>{{ cliente()?.nombre || ('ID ' + consulta().clienteId) }}</strong></span></p> }
 }
 <div class="acciones">
-  <button type="button" (click)="actualizar()" [disabled]="cargando() || (!consulta().numero && !consulta().clienteId)">Actualizar</button>
+  <button type="button" (click)="actualizar()" [disabled]="cargando() || (!consulta().numero && !consulta().clienteId)"><app-icono nombre="actualizar" />Actualizar</button>
   <button type="button" (click)="limpiar()">Limpiar búsqueda</button>
 </div>
+</section>
+<section class="resultados" aria-label="Resultados de la consulta">
 @if (validacion()) { <p class="error" role="alert">{{ validacion() }}</p> }
 @if (cargando()) { <p role="status">Consultando guías…</p> }
 @else if (error()) {
@@ -50,9 +58,9 @@
   <div class="tabla" role="region" aria-label="Resultados de guías" tabindex="0"><table>
     <thead><tr><th scope="col">Número</th><th scope="col">Cliente</th><th scope="col">Entrega</th><th scope="col">Importe vigente</th><th scope="col">Saldo pendiente</th><th scope="col">Estado</th></tr></thead>
     <tbody>@for (g of filas(); track g.id) {
-      <tr><td><a [routerLink]="['/app/guias', g.id]">{{ g.numeroGuia }}</a></td><td><a [routerLink]="['/app/clientes', g.clienteId]">{{ cliente()?.id === g.clienteId ? cliente()?.nombre : ('Cliente ID ' + g.clienteId) }}</a></td>
+      <tr><td><a class="numero-guia" [routerLink]="['/app/guias', g.id]"><app-icono nombre="guias" />{{ g.numeroGuia }}</a></td><td><a [routerLink]="['/app/clientes', g.clienteId]">{{ cliente()?.id === g.clienteId ? cliente()?.nombre : ('Cliente ID ' + g.clienteId) }}</a></td>
         <td>{{ g.fechaEntrega | date:'dd/MM/yyyy' }}</td><td>{{ g.importeVigente | currency:'PEN':'S/ ':'1.2-2' }}</td><td>{{ g.saldoPendiente | currency:'PEN':'S/ ':'1.2-2' }}</td>
-        <td><span class="etiqueta" [class.anulada]="g.estado === 'ANULADA'">{{ g.estado === 'ANULADA' ? 'Anulada' : 'Vigente' }}</span></td></tr>
+        <td><span class="etiqueta" [class.anulada]="g.estado === 'ANULADA'"><app-icono [nombre]="g.estado === 'ANULADA' ? 'inactivo' : 'verificado'" />{{ g.estado === 'ANULADA' ? 'Anulada' : 'Vigente' }}</span></td></tr>
     }</tbody>
   </table></div>
 }
@@ -60,3 +68,4 @@
   <div class="paginacion" aria-label="Paginación de guías"><button type="button" (click)="pagina(-1)" [disabled]="consulta().page === 0">Anterior</button>
     <span>Página {{ consulta().page + 1 }} · {{ filas().length }} resultados en esta página</span><button type="button" (click)="pagina(1)" [disabled]="!hasNext()">Siguiente</button></div>
 }
+</section>

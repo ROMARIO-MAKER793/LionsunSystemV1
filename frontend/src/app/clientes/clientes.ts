@@ -6,8 +6,10 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription } from 'rxjs';
 import { AutenticacionService } from '../auth/autenticacion.service';
 import { Cliente, ClientesService, ConsultaClientes } from './clientes.service';
+import { Icono } from '../shared/icono';
+import { EstadoCliente } from '../shared/estado-cliente';
 
-@Component({ selector: 'app-clientes', imports: [FormsModule, RouterLink], templateUrl: './clientes.html', styleUrl: './clientes.css' })
+@Component({ selector: 'app-clientes', imports: [FormsModule, RouterLink, Icono, EstadoCliente], templateUrl: './clientes.html', styleUrl: './clientes.css' })
 export class Clientes {
   private readonly api = inject(ClientesService);
   private readonly auth = inject(AutenticacionService);

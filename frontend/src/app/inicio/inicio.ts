@@ -6,19 +6,20 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Observable, Subscription } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AutenticacionService } from '../auth/autenticacion.service';
-import { Deudores, InicioService, Movimientos, Resumen } from './inicio.service';
+import { Deudores, InicioService, Resumen } from './inicio.service';
 import { Periodo, Rango, rangoPeriodo, rangoValido } from './periodo';
+import { Icono } from '../shared/icono';
 
 interface Estado<T> { cargando: boolean; dato: T | null; error: string; codigo: number }
 const inicial = <T>(): Estado<T> => ({ cargando: false, dato: null, error: '', codigo: 0 });
 @Component({
-  selector: 'app-inicio', imports: [CurrencyPipe, DatePipe, FormsModule, RouterLink],
+  selector: 'app-inicio', imports: [CurrencyPipe, DatePipe, FormsModule, RouterLink, Icono],
   templateUrl: './inicio.html', styleUrl: './inicio.css',
 })
 export class Inicio {
   readonly auth = inject(AutenticacionService);
   private readonly api = inject(InicioService);
-  private readonly peticiones = { resumen: new Subscription(), deudores: new Subscription(), movimientos: new Subscription() };
+  private readonly peticiones = { resumen: new Subscription(), deudores: new Subscription() };
   private ultimoRango = '';
   private periodoSolicitadoEn = 0;
   private deudoresRecibidosEn = 0;
@@ -27,8 +28,6 @@ export class Inicio {
   private readonly vigenciaDeudoresMs = 30_000;
   readonly resumen = signal(inicial<Resumen>());
   readonly deudores = signal(inicial<Deudores>());
-  readonly movimientos = signal(inicial<Movimientos>());
-  readonly etiquetas: Record<string, string> = { DIAS_0_30: '0 a 30 días', DIAS_31_60: '31 a 60 días', DIAS_61_90: '61 a 90 días', MAS_90: 'Más de 90 días' };
   periodo: Periodo = 'mes';
   readonly periodos: { valor: Periodo; nombre: string }[] = [
     { valor: 'hoy', nombre: 'Hoy' }, { valor: 'ayer', nombre: 'Ayer' },
@@ -43,7 +42,7 @@ export class Inicio {
     inject(DestroyRef).onDestroy(() => this.cancelar());
     this.auth.alCerrar.pipe(takeUntilDestroyed()).subscribe(() => {
       this.cancelar(); this.ultimoRango = ''; this.deudoresRecibidosEn = 0;
-      this.resumen.set(inicial()); this.deudores.set(inicial()); this.movimientos.set(inicial());
+      this.resumen.set(inicial()); this.deudores.set(inicial());
     });
     this.api.datosInvalidados.pipe(takeUntilDestroyed()).subscribe(() => this.cargar());
     this.cargar(false);
@@ -64,12 +63,11 @@ export class Inicio {
     const ahora = Date.now();
     const clave = `${this.aplicado.desde}/${this.aplicado.hasta}`;
     const mismoPeriodoVigente = this.ultimoRango === clave && (
-      this.resumen().cargando || this.movimientos().cargando ||
-      (this.resumen().dato && this.movimientos().dato && ahora - this.periodoSolicitadoEn < this.vigenciaPeriodoMs));
+      this.resumen().cargando ||
+      (this.resumen().dato && ahora - this.periodoSolicitadoEn < this.vigenciaPeriodoMs));
     if (forzar || !mismoPeriodoVigente) {
       this.ultimoRango = clave; this.periodoSolicitadoEn = ahora;
       this.leer('resumen', this.api.resumen(this.aplicado), this.resumen);
-      this.leer('movimientos', this.api.movimientos(this.aplicado), this.movimientos);
     }
     // El saldo actual no depende del filtro. Conservar incluso la peticion en curso.
     if (forzar || (!this.deudores().cargando && (!this.deudores().dato || ahora - this.deudoresRecibidosEn >= this.vigenciaDeudoresMs))) {
@@ -79,7 +77,6 @@ export class Inicio {
   reintentar(): void {
     if (!this.auth.estaAutenticado() || !this.financiero()) return;
     if (this.resumen().error) this.leer('resumen', this.api.resumen(this.aplicado), this.resumen);
-    if (this.movimientos().error) this.leer('movimientos', this.api.movimientos(this.aplicado), this.movimientos);
     if (this.deudores().error) this.leer('deudores', this.api.deudores(), this.deudores);
   }
   private cancelar(): void { Object.values(this.peticiones).forEach(p => p.unsubscribe()); }

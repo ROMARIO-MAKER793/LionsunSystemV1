@@ -2,6 +2,7 @@ import { Component, OnDestroy, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { Icono } from '../shared/icono';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Subscription, finalize } from 'rxjs';
 import { AutenticacionService } from '../auth/autenticacion.service';
@@ -14,7 +15,7 @@ import { IngresosService } from './ingresos.service';
 import { ExportarCobranzas } from './exportar-cobranzas';
 import { ConsultaIngresos, Persona, ReporteIngresos, VistaIngresos } from './ingresos.model';
 
-@Component({ selector: 'app-ingresos', imports: [FormsModule, RouterLink, DatePipe, ReportesNav],
+@Component({ selector: 'app-ingresos', imports: [FormsModule, RouterLink, DatePipe, ReportesNav, Icono],
   templateUrl: './ingresos.html', styleUrls: ['./deudas.css', './ingresos.css'] })
 export class ReporteDeIngresos implements OnDestroy {
   readonly csv=inject(ExportarCobranzas);

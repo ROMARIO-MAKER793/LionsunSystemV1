@@ -1,14 +1,18 @@
 <a class="saltar" href="#contenido">Ir al contenido</a>
 <aside class="lateral">
-  <div class="marca"><app-marca /><strong>Lionsun</strong></div>
+  <div class="marca"><app-marca /><div><strong>Lionsun</strong><span>GESTIÓN COMERCIAL</span></div></div>
   <ng-container *ngTemplateOutlet="opciones" />
 </aside>
 <div class="area">
-  <div class="barra-movil">
-    <div class="marca"><app-marca /><strong>Lionsun</strong></div>
-    <button #abrir class="menu" type="button" aria-controls="menu-movil" aria-haspopup="dialog" [attr.aria-expanded]="menuAbierto()" (click)="abrirMenu()">Menú</button>
+  <div class="barra-movil" [class.barra-inicio]="esInicio() || esListadoClientes() || esFichaCliente() || esVistaGuias() || esVistaCobranzas() || esVistaReportes()">
+    <div class="marca marca-movil"><app-marca /><strong>Lionsun</strong></div>
+    @if (!esListadoClientes() && !esFichaCliente() && !esVistaGuias() && !esVistaCobranzas() && !esVistaReportes()) { <span class="contexto-moneda">PEN <span aria-hidden="true">·</span> America/Lima</span> }
+    <button #abrir class="menu" type="button" aria-controls="menu-movil" aria-haspopup="dialog" [attr.aria-expanded]="menuAbierto()" (click)="abrirMenu()"><app-icono nombre="menu" />Menú</button>
   </div>
-  <main id="contenido" tabindex="-1"><h1>{{ titulo() }}</h1><router-outlet /></main>
+  <main id="contenido" tabindex="-1" [class.es-inicio]="esInicio()" [class.encabezado-integrado]="esListadoClientes() || esFichaCliente() || esVistaGuias() || esVistaCobranzas() || esVistaReportes()">
+    @if (!esInicio() && !esListadoClientes() && !esFichaCliente() && !esVistaGuias() && !esVistaCobranzas() && !esVistaReportes()) { <header class="cabecera"><h1>{{ titulo() }}</h1></header> }
+    <router-outlet />
+  </main>
 </div>
 <dialog #panel id="menu-movil" aria-labelledby="titulo-menu" (close)="alCerrarMenu()">
   <div class="titulo-panel"><strong id="titulo-menu">Menú Lionsun</strong><button class="cerrar" type="button" autofocus (click)="cerrarMenu()">Cerrar menú</button></div>
@@ -16,16 +20,16 @@
 </dialog>
 <ng-template #opciones>
   <nav aria-label="Navegación principal">
-    <a routerLink="/app" routerLinkActive="actual" [routerLinkActiveOptions]="{exact:true}" ariaCurrentWhenActive="page" (click)="cerrarMenu()">Inicio</a>
-    <a routerLink="/app/clientes" routerLinkActive="actual" ariaCurrentWhenActive="page" (click)="cerrarMenu()">Clientes</a>
-    <a routerLink="/app/guias" routerLinkActive="actual" ariaCurrentWhenActive="page" (click)="cerrarMenu()">Guías</a>
-    <a routerLink="/app/cobranzas" routerLinkActive="actual" ariaCurrentWhenActive="page" (click)="cerrarMenu()">Cobranzas</a>
+    <a routerLink="/app" routerLinkActive="actual" [routerLinkActiveOptions]="{exact:true}" ariaCurrentWhenActive="page" (click)="cerrarMenu()"><app-icono nombre="inicio" />Inicio</a>
+    <a routerLink="/app/clientes" routerLinkActive="actual" ariaCurrentWhenActive="page" (click)="cerrarMenu()"><app-icono nombre="clientes" />Clientes</a>
+    <a routerLink="/app/guias" routerLinkActive="actual" ariaCurrentWhenActive="page" (click)="cerrarMenu()"><app-icono nombre="guias" />Guías</a>
+    <a routerLink="/app/cobranzas" routerLinkActive="actual" ariaCurrentWhenActive="page" (click)="cerrarMenu()"><app-icono nombre="cobranzas" />Cobranzas</a>
     @if (auth.usuario()?.rol === 'ADMINISTRADOR' || auth.usuario()?.rol === 'LECTOR') {
-      <a routerLink="/app/reportes" routerLinkActive="actual" ariaCurrentWhenActive="page" (click)="cerrarMenu()">Reportes</a>
+      <a routerLink="/app/reportes" routerLinkActive="actual" ariaCurrentWhenActive="page" (click)="cerrarMenu()"><app-icono nombre="reportes" />Reportes</a>
     }
   </nav>
   <div class="cuenta"><strong>{{ auth.usuario()?.nombre }}</strong><span>{{ auth.usuario()?.rol }}</span>
-    <button class="salir" type="button" [disabled]="saliendo()" (click)="salir()">{{ saliendo() ? 'Cerrando sesión…' : 'Cerrar sesión' }}</button>
+    <button class="salir" type="button" [disabled]="saliendo()" (click)="salir()"><app-icono nombre="salir" />{{ saliendo() ? 'Cerrando sesión…' : 'Cerrar sesión' }}</button>
     @if (errorSalida()) { <p role="alert">{{ errorSalida() }}</p> }
   </div>
 </ng-template>

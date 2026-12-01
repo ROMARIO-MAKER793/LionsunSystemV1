@@ -17,21 +17,25 @@ export function simulacionCredito(){
   if(r.method!=='GET'&&u.pathname!=='/api/auth/logout'){fallos.push('Escritura inesperada');return {status:405,body:'{}'};}
   return base.responder(r,u);
  }
- async function ejecutar({comando,evaluar,esperar,assert}){
+ async function ejecutar({comando,evaluar,esperar,assert,capturar}){
+  const captura=async(etapa,selector)=>{if(capturar)await capturar({comando,evaluar,assert},etapa,selector);};
   await comando('Page.navigate',{url:'http://localhost:4200/app/cobranzas'});
   await esperar(()=>evaluar("!!document.querySelector('a[href=\"/app/cobranzas/aplicar-credito\"]')"));
   await evaluar("document.querySelector('a[href=\"/app/cobranzas/aplicar-credito\"]').click()");
   await esperar(()=>evaluar("!!document.querySelector('#credito-cliente')"));
+  await captura('credito-sin-cliente');
   const click=t=>evaluar(`[...document.querySelectorAll('app-aplicacion-credito button')].find(b=>b.textContent.trim()===${JSON.stringify(t)}).click()`);
   await evaluar("{const e=document.querySelector('#credito-cliente');e.value='UX052';e.dispatchEvent(new Event('input'));}");await click('Buscar');
   await esperar(()=>evaluar("!!document.querySelector('app-aplicacion-credito .clientes button')"));await evaluar("document.querySelector('app-aplicacion-credito .clientes button').click()");
   await esperar(()=>evaluar("!!document.querySelector('app-aplicacion-credito .guias button') && document.querySelector('app-aplicacion-credito').textContent.includes('S/ 30.00')"));
+  await captura('credito-cliente-guias');
   await click('Aplicar crédito');assert(await evaluar("document.querySelector('app-aplicacion-credito .error').textContent.includes('Selecciona la guía')"),'Falta mensaje específico');
   await evaluar("document.querySelector('app-aplicacion-credito .guias button').focus()");
   assert(await evaluar("document.activeElement===document.querySelector('app-aplicacion-credito .guias button') && !document.activeElement.disabled"),'Guía sin foco o no seleccionable');
   await comando('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',text:'\r',windowsVirtualKeyCode:13});await comando('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
   await esperar(()=>evaluar("document.querySelector('.guias button')?.getAttribute('aria-pressed')==='true'"));
   await evaluar("{for(const [id,v] of [['credito-monto','10'],['credito-motivo','Ensayo Chrome']]){const e=document.getElementById(id);e.value=v;e.dispatchEvent(new Event('input'));}document.querySelector('#credito-confirmar').click();}");
+  await captura('credito-confirmacion','.confirmacion');
   for(const width of [1280,375,320]){await comando('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<760});assert(await evaluar('document.documentElement.scrollWidth<=innerWidth'),'Desbordamiento');}
   await evaluar("document.querySelector('app-aplicacion-credito form').requestSubmit();document.querySelector('app-aplicacion-credito form').requestSubmit()");
   await esperar(()=>evaluar("document.querySelector('app-aplicacion-credito .error')?.textContent.includes('Resultado incierto')"));assert(intentos.length===1,'Doble envío');

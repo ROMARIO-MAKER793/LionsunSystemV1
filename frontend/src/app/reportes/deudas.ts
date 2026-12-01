@@ -1,4 +1,6 @@
-import { Component, OnDestroy, inject, signal } from '@angular/core';
+import { Component, OnDestroy, computed, inject, signal } from '@angular/core';
+import { Icono } from '../shared/icono';
+import { BarrasReporte } from './barras-reporte';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -10,7 +12,7 @@ import { Consulta, Deudas, GuiasPendientes, Orden, etiquetas } from './deudas.mo
 import { DeudasService } from './deudas.service';
 import { ReportesNav } from './reportes-nav';
 
-@Component({ selector: 'app-deudas', imports: [FormsModule, RouterLink, ReportesNav], templateUrl: './deudas.html', styleUrl: './deudas.css' })
+@Component({ selector: 'app-deudas', imports: [FormsModule, RouterLink, ReportesNav, Icono, BarrasReporte], templateUrl: './deudas.html', styleUrl: './deudas.css' })
 export class ReporteDeudas implements OnDestroy {
   readonly api = inject(DeudasService);
   private readonly clientesApi = inject(ClientesService);
@@ -18,6 +20,7 @@ export class ReporteDeudas implements OnDestroy {
   readonly pen = penExacto;
   readonly etiquetas = etiquetas;
   readonly reporte = signal<Deudas | null>(null);
+  readonly barrasAntiguedad = computed(() => this.reporte()?.totales.tramos.map(t => ({ etiqueta: etiquetas[t.tramo], importe: t.importePendiente })) ?? []);
   readonly detalle = signal<GuiasPendientes | null>(null);
   readonly seleccionado = signal<Cliente | null>(null);
   readonly clientes = signal<Cliente[]>([]);

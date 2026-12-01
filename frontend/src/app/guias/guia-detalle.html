@@ -1,4 +1,4 @@
-<div class="acciones"><a routerLink="/app/guias">← Regresar a Guías</a><button type="button" (click)="actualizar()" [disabled]="!id() || !!aviso() || guia().cargando">Actualizar ficha</button></div>
+<header class="cabecera-modulo acciones acciones-superiores"><div><h1>Detalle de guía</h1><a class="volver" routerLink="/app/guias"><app-icono nombre="volver" />Regresar a Guías</a></div><div class="acciones-cabecera-modulo"><span class="contexto-comercial">PEN · America/Lima</span><button type="button" (click)="actualizar()" [disabled]="!id() || !!aviso() || guia().cargando"><app-icono nombre="actualizar" />Actualizar guía</button></div></header>
 @if (confirmacion()) { <p role="status">{{ confirmacion() }}</p> }
 @if (resultadoOperacion(); as r) {
   <section class="resultado-operacion" aria-label="Resultado confirmado">
@@ -18,32 +18,33 @@
 @else {
   <ng-container *ngTemplateOutlet="estado; context: { $implicit: guia(), seccion: 'guia', texto: 'guía' }" />
   @if (guia().dato; as g) {
-    @if (puedeCorregir()) { <div class="acciones"><a [routerLink]="['/app/guias', g.id, 'corregir']">Corregir datos</a></div> }
-    <div class="acciones">
-      @if (puedeOperar('importe')) { <a [routerLink]="['/app/guias', g.id, 'importe']">Corregir importe</a> }
-      @if (puedeOperar('anulacion')) { <a [routerLink]="['/app/guias', g.id, 'anular']">Anular guía</a> }
-    </div>
-    <div class="identidad"><strong>Guía {{ g.numeroGuia }}</strong><span class="etiqueta">{{ g.estado === 'ANULADA' ? 'Anulada' : 'Vigente' }}</span>
-      <span>Entrega: {{ g.fechaEntrega | date:'dd/MM/yyyy' }}</span>
-      <a [routerLink]="['/app/clientes', g.clienteId]">{{ cliente().dato?.nombre || ('Cliente ID ' + g.clienteId) }}</a>
-    </div>
+    <section class="resumen-identidad" aria-label="Identificación de la guía">
+      <div class="identidad"><span class="icono-identidad"><app-icono nombre="guias" /></span><div class="datos-identidad"><div class="numero-estado"><strong>Guía {{ g.numeroGuia }}</strong><span class="etiqueta" [class.anulada]="g.estado === 'ANULADA'"><app-icono [nombre]="g.estado === 'ANULADA' ? 'inactivo' : 'verificado'" />{{ g.estado === 'ANULADA' ? 'Anulada' : 'Vigente' }}</span></div>
+        <div class="contexto-guia"><span><app-icono nombre="calendario" />Entrega: {{ g.fechaEntrega | date:'dd/MM/yyyy' }}</span><a [routerLink]="['/app/clientes', g.clienteId]"><app-icono nombre="clientes" />{{ cliente().dato?.nombre || ('Cliente ID ' + g.clienteId) }}</a></div>
+      </div></div>
+      <div class="acciones acciones-guia">
+        @if (puedeCorregir()) { <a [routerLink]="['/app/guias', g.id, 'corregir']"><app-icono nombre="editar" />Corregir datos</a> }
+        @if (puedeOperar('importe')) { <a [routerLink]="['/app/guias', g.id, 'importe']"><app-icono nombre="deuda" />Corregir importe</a> }
+        @if (puedeOperar('anulacion')) { <a class="accion-anular" [routerLink]="['/app/guias', g.id, 'anular']"><app-icono nombre="inactivo" />Anular guía</a> }
+      </div>
     <ng-container *ngTemplateOutlet="estado; context: { $implicit: cliente(), seccion: 'cliente', texto: 'nombre del cliente' }" />
     @if (g.fechaAnulacion) { <p>Anulación efectiva: {{ g.fechaAnulacion | date:'dd/MM/yyyy' }} · Operación {{ g.operacionAnulacionId }}</p> }
+    </section>
     <div class="resumen" aria-label="Resumen de la guía">
-      <article><span>Importe vigente de la guía</span><strong>{{ g.importeVigente | currency:'PEN':'S/ ':'1.2-2' }}</strong></article>
-      <article><span>Saldo pendiente de la guía</span><strong>{{ g.saldoPendiente | currency:'PEN':'S/ ':'1.2-2' }}</strong></article>
-      <article><span>Crédito disponible del cliente</span>
+      <article><span class="icono-kpi"><app-icono nombre="guias" /></span><span class="rotulo">Importe vigente de la guía</span><strong>{{ g.importeVigente | currency:'PEN':'S/ ':'1.2-2' }}</strong><small>Importe actual, incluidos los ajustes.</small></article>
+      <article><span class="icono-kpi"><app-icono nombre="deuda" /></span><span class="rotulo">Saldo pendiente de la guía</span><strong>{{ g.saldoPendiente | currency:'PEN':'S/ ':'1.2-2' }}</strong><small>Obligación pendiente de esta guía.</small></article>
+      <article><span class="icono-kpi"><app-icono nombre="monedas" /></span><span class="rotulo">Crédito disponible del cliente</span>
         <ng-container *ngTemplateOutlet="estado; context: { $implicit: credito(), seccion: 'credito', texto: 'crédito del cliente' }" />
         @if (credito().dato; as c) { <strong>{{ c.creditoDisponibleTotal | currency:'PEN':'S/ ':'1.2-2' }}</strong> }
         <small>Es del cliente, no una aplicación a esta guía. No se descuenta automáticamente del saldo.</small>
       </article>
     </div>
-    <details class="datos"><summary>Datos de registro</summary><dl>
+    <details class="datos"><summary><app-icono nombre="guias" />Datos de registro</summary><dl>
       <dt>Importe inicial</dt><dd>{{ g.importeInicial | currency:'PEN':'S/ ':'1.2-2' }}</dd>
       <dt>Origen</dt><dd>{{ g.origen }}</dd><dt>Docenas</dt><dd>{{ g.cantidadDocenas ?? 'No informadas' }}</dd>
       <dt>Vendedor (ID)</dt><dd>{{ g.vendedorId ?? 'No informado' }}</dd><dt>Observaciones</dt><dd>{{ g.observaciones || 'Sin observaciones' }}</dd>
     </dl></details>
-    <section aria-labelledby="titulo-aplicaciones"><h2 id="titulo-aplicaciones">Aplicaciones y cobranzas</h2>
+    <section class="seccion-detalle" aria-labelledby="titulo-aplicaciones"><h2 id="titulo-aplicaciones"><app-icono nombre="cobranzas" />Aplicaciones y cobranzas</h2>
       <p class="ayuda">Las aplicaciones distribuyen dinero recibido; no son ingresos nuevos. Aquí se muestran únicamente las vinculadas a esta guía en cada página de cobranzas del cliente.</p>
       <p class="ayuda">No se muestra un total aplicado consolidado de la guía. Los importes original y neto de cada aplicación se consultan por separado.</p>
       <ng-container *ngTemplateOutlet="estado; context: { $implicit: aplicaciones(), seccion: 'aplicaciones', texto: 'aplicaciones' }" />
@@ -51,7 +52,7 @@
         @if (!lista.contenido.length) { <p role="status">No se encontraron aplicaciones a esta guía en esta página de cobranzas.</p> }
         @for (fila of lista.contenido; track fila.cobranza.cobranzaId) {
           <article class="cobranza"><div class="cabecera"><strong>Cobranza {{ fila.cobranza.cobranzaId }} · {{ fila.cobranza.pago.codigoPago }}</strong>
-            <span class="etiqueta">{{ fila.cobranza.pago.estado === 'REVERTIDO' ? 'Pago revertido' : 'Pago vigente' }}</span>
+            <span class="etiqueta" [class.anulada]="fila.cobranza.pago.estado === 'REVERTIDO'"><app-icono [nombre]="fila.cobranza.pago.estado === 'REVERTIDO' ? 'inactivo' : 'verificado'" />{{ fila.cobranza.pago.estado === 'REVERTIDO' ? 'Pago revertido' : 'Pago vigente' }}</span>
           </div>
           <p>Importe original del pago: <strong>{{ fila.cobranza.pago.monto | currency:'PEN':'S/ ':'1.2-2' }}</strong> · {{ metodos[fila.cobranza.pago.metodoPago] || fila.cobranza.pago.metodoPago }}</p>
           <p class="ayuda">Pago del {{ fila.cobranza.pago.fechaPago | date:'dd/MM/yyyy' }} · Registrado {{ fila.cobranza.registradoEn | date:'dd/MM/yyyy HH:mm':'-0500' }} (Lima). Responsable de la cobranza: {{ fila.cobranza.responsable.nombre }}.</p>
@@ -80,7 +81,7 @@
           <span>Página {{ lista.page + 1 }} de cobranzas del cliente</span><button type="button" (click)="pagina('aplicaciones', 1)" [disabled]="!lista.hasNext">Siguiente</button></div>
       }
     </section>
-    <section aria-labelledby="titulo-historial"><h2 id="titulo-historial">Ajustes de la guía</h2>
+    <section class="seccion-detalle" aria-labelledby="titulo-historial"><h2 id="titulo-historial"><app-icono nombre="editar" />Ajustes de la guía</h2>
       @if (!puedeVerHistorial()) { <p>Tu perfil permite consultar la guía y sus aplicaciones, pero no el historial de ajustes.</p> }
       @else {
         <p class="ayuda">Incluye registro inicial, ajustes de importe y anulaciones disponibles. No incluye correcciones de datos generales ni la auditoría completa de cambios.</p>

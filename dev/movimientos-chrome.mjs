@@ -14,14 +14,17 @@ export function simulacionMovimientos(){
   if(u.pathname.startsWith('/api/auth/')||r.method==='GET'&&u.pathname==='/api/clientes')return base.responder(r,u);
   fallos.push('Solicitud inesperada '+u.pathname);return respuesta({},405);
  }
- async function ejecutar({comando,evaluar,esperar,assert}){
+ async function ejecutar({comando,evaluar,esperar,assert,capturar}){
+  const captura=async(etapa,selector)=>{if(capturar)await capturar({comando,evaluar,esperar,assert},etapa,selector);};
   await comando('Page.navigate',{url:'http://localhost:4200/app/reportes/movimientos'});await esperar(()=>evaluar("!!document.querySelector('#mov-cliente')"));
   assert(!peticiones.some(p=>p.path.includes('movimientos-guias')),'Historial sin selección');
+  await captura('movimientos-busqueda');
   await evaluar("{const e=document.querySelector('#mov-cliente');e.value='Cliente';e.dispatchEvent(new Event('input'));document.querySelector('app-movimientos form').requestSubmit();}");
   await esperar(()=>evaluar("!!document.querySelector('app-movimientos .clientes button')"));await evaluar("document.querySelector('app-movimientos .clientes button').focus()");
   await comando('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});await comando('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
   await esperar(()=>evaluar("document.querySelectorAll('app-movimientos tbody tr').length===4"));
   assert(await evaluar("document.querySelector('app-movimientos tbody').textContent.includes('S/ -50.00') && document.querySelector('app-movimientos tbody').textContent.includes('28/11/2026 23:30:00')"),'Signo o registro Lima incorrectos');
+  await captura('movimientos-ajustes');
   const click=t=>evaluar(`[...document.querySelectorAll('app-movimientos button')].find(b=>b.textContent.trim()===${JSON.stringify(t)}).click()`);
   await evaluar("{const e=document.querySelector('#mov-guia');e.value='000029';e.dispatchEvent(new Event('input'));}");await click('Filtrar guía');await esperar(()=>evaluar("document.querySelector('app-movimientos').textContent.includes('Filtro aplicado: Guía 000029') && document.querySelectorAll('tbody tr').length===4"));
   for(const width of [1280,375,320]){await comando('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<760});assert(await evaluar('document.documentElement.scrollWidth<=innerWidth'),'Desborde '+width);}

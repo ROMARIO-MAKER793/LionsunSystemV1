@@ -11,6 +11,21 @@ import { simulacionDeudas } from './deudas-chrome.mjs';
 import { simulacionIngresos } from './ingresos-chrome.mjs';
 import { simulacionMovimientos } from './movimientos-chrome.mjs';
 import { simulacionBodySecret } from './body-secret-chrome.mjs';
+import { simulacionClientesVisual } from './clientes-visual-chrome.mjs';
+import { simulacionFichaVisual } from './ficha-visual-chrome.mjs';
+import { capturarGuiasVisual } from './guias-visual-chrome.mjs';
+import { capturarCobranzasVisual, simulacionCobranzasVisual } from './cobranzas-visual-chrome.mjs';
+import { capturarReportesVisual } from './reportes-visual-chrome.mjs';
+const capturarReporte=process.argv.includes('--capturar-reportes')?capturarReportesVisual:undefined;
+const probarCobranzasVisual=process.argv.includes('--visual-cobranzas');
+const cobranzasVisual=simulacionCobranzasVisual();
+const capturarCobranza=process.argv.includes('--capturar-cobranzas')?capturarCobranzasVisual:undefined;
+const visualGuias = process.argv.includes('--visual-guias');
+async function capturarGuia(etapa) { if (visualGuias) await capturarGuiasVisual({ comando, evaluar, assert }, etapa); }
+const probarFichaVisual=process.argv.includes('--visual-ficha');
+const fichaVisual=simulacionFichaVisual();
+const probarClientesVisual=process.argv.includes('--visual-clientes');
+const clientesVisuales=simulacionClientesVisual();
 const probarBodySecret=process.argv.includes('--body-secret');
 const bodySecretSimulado=simulacionBodySecret();
 const probarMovimientos=process.argv.includes('--movimientos');
@@ -99,6 +114,9 @@ try {
       if (mensaje.error) p?.reject(new Error('Chrome rechazó una orden')); else p?.resolve(mensaje.result);
     } else if (mensaje.method === 'Fetch.requestPaused') {
       const { requestId, request } = mensaje.params, url = new URL(request.url);
+      if(probarFichaVisual){const r=fichaVisual.responder(request,url);void comando('Fetch.fulfillRequest',{requestId,responseCode:r.status,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(r.body).toString('base64')}).catch(()=>fallos.push('Intercepción Ficha visual falló'));return;}
+      if(probarClientesVisual){const r=clientesVisuales.responder(request,url);void(async()=>{if(r.demoraMs)await pausa(r.demoraMs);await comando('Fetch.fulfillRequest',{requestId,responseCode:r.status,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(r.body).toString('base64')});})().catch(()=>fallos.push('Intercepción Clientes visual falló'));return;}
+      if(probarCobranzasVisual){const r=cobranzasVisual.responder(request,url);void comando('Fetch.fulfillRequest',{requestId,responseCode:r.status,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(r.body).toString('base64')}).catch(()=>fallos.push('Intercepción Cobranzas visual falló'));return;}
       if(probarBodySecret){const r=bodySecretSimulado.responder(request,url);void comando('Fetch.fulfillRequest',{requestId,responseCode:r.status,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(r.body).toString('base64')}).catch(()=>fallos.push('Intercepción Body Secret falló'));return;}
       if(probarMovimientos){const r=movimientosSimulados.responder(request,url);void comando('Fetch.fulfillRequest',{requestId,responseCode:r.status,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(r.body).toString('base64')}).catch(()=>fallos.push('Intercepción movimientos falló'));return;}
       if(probarIngresos){const r=ingresosSimulados.responder(request,url);void comando('Fetch.fulfillRequest',{requestId,responseCode:r.status,responseHeaders:r.headers??[{name:'Content-Type',value:'application/json'}],body:Buffer.from(r.body).toString('base64')}).catch(()=>fallos.push('Intercepción ingresos falló'));return;}
@@ -221,20 +239,26 @@ try {
   await comando('Page.enable'); await comando('Runtime.enable');
   await comando('Fetch.enable', { patterns: [{ urlPattern: '*/api/*', requestStage: 'Request' }] });
   await comando('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-  if (probarBodySecret) {
-    await bodySecretSimulado.ejecutar({comando,evaluar,esperar,assert});
+  if (probarFichaVisual) {
+    await fichaVisual.ejecutar({comando,evaluar,esperar,assert});
+  } else if (probarClientesVisual) {
+    await clientesVisuales.ejecutar({comando,evaluar,esperar,assert});
+  } else if (probarCobranzasVisual) {
+    await cobranzasVisual.ejecutar({comando,evaluar,esperar,assert});
+  } else if (probarBodySecret) {
+    await bodySecretSimulado.ejecutar({comando,evaluar,esperar,assert,capturar:capturarReporte});
   } else if (probarMovimientos) {
-    await movimientosSimulados.ejecutar({comando,evaluar,esperar,assert});
+    await movimientosSimulados.ejecutar({comando,evaluar,esperar,assert,capturar:capturarReporte});
   } else if (probarIngresos) {
-    await ingresosSimulados.ejecutar({comando,evaluar,esperar,assert});
+    await ingresosSimulados.ejecutar({comando,evaluar,esperar,assert,capturar:capturarReporte});
   } else if (probarDeudas) {
-    await deudasSimuladas.ejecutar({comando,evaluar,esperar,assert});
+    await deudasSimuladas.ejecutar({comando,evaluar,esperar,assert,capturar:capturarReporte});
   } else if (reversionPagos) {
     await reversionSimulada.ejecutar({comando,evaluar,esperar,assert});
   } else if (creditoExistente) {
-    await creditoSimulado.ejecutar({comando,evaluar,esperar,assert});
+    await creditoSimulado.ejecutar({comando,evaluar,esperar,assert,capturar:capturarCobranza});
   } else if (registroCobranzas) {
-    await ensayarRegistroCobranza({ comando, evaluar, esperar, assert, sim: cobros });
+    await ensayarRegistroCobranza({ comando, evaluar, esperar, assert, sim: cobros, capturar:capturarCobranza });
   } else if (probarCobranzas) {
     await comando('Page.navigate', { url: 'http://localhost:4200/app/cobranzas' });
     await esperar(() => evaluar("!!document.querySelector('#cobranza-cliente')"));
@@ -322,9 +346,11 @@ try {
   } else if (registroGuias) {
     await comando('Page.navigate', { url: 'http://localhost:4200/app/guias' });
     await esperar(() => evaluar("!!document.querySelector('a[href=\"/app/guias/nueva\"]')"));
+    await capturarGuia('guias-con-alta');
     await evaluar("document.querySelector('a[href=\"/app/guias/nueva\"]').click()");
     await esperar(() => evaluar("!!document.querySelector('#registro-numero')"));
     assert(await evaluar("document.querySelector('#registro-numero').value === ''"), 'Se generó un número automático');
+    await capturarGuia('nueva-guia');
     for (const width of [1280, 375, 320]) {
       await comando('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 760 });
       assert(await evaluar('document.documentElement.scrollWidth <= innerWidth'), 'El registro desborda el viewport');
@@ -332,8 +358,10 @@ try {
     await evaluar("{const e=document.querySelector('#registro-cliente');e.value='Cliente';e.dispatchEvent(new Event('input'));document.querySelector('app-guia-registro form.busqueda').requestSubmit();}");
     await esperar(() => evaluar("document.querySelectorAll('app-guia-registro .clientes button').length === 6"));
     assert(await evaluar("document.querySelectorAll('app-guia-registro .clientes button')[5].disabled"), 'Se permitió seleccionar cliente inactivo');
+    await capturarGuia('nueva-resultados-clientes');
     await evaluar("document.querySelector('app-guia-registro .clientes button').click()");
     await evaluar("for (const [id,valor] of [['registro-numero','007721'],['registro-docenas','1'],['registro-importe','1.50'],['registro-observaciones','PRUEBA UX043A CHROME SIMULADA']]) { const e=document.getElementById(id);e.value=valor;e.dispatchEvent(new Event('input')); }");
+    await capturarGuia('nueva-cliente-seleccionado');
     await evaluar("[...document.querySelectorAll('app-guia-registro button')].find(b=>b.textContent.trim()==='Consultar número sin reenviar').click()");
     await esperar(() => evaluar("document.querySelector('app-guia-registro .recuperacion').textContent.includes('No se encontró')"));
     assert(intentosRegistro.length === 0 && escrituras === 0, 'Comprobar número creó una guía');
@@ -385,7 +413,7 @@ try {
   }
   await evaluar("const n=document.querySelector('input[name=nombre]'); n.value='sin resultados'; n.dispatchEvent(new Event('input')); document.querySelector('form').requestSubmit()");
   await esperar(() => evaluar("document.body.textContent.includes('No hay clientes')"));
-  await evaluar("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Limpiar búsqueda').click()");
+  await evaluar("document.querySelector('app-clientes .busqueda .limpiar').click()");
   await esperar(() => evaluar("document.querySelectorAll('tbody tr').length === 6"));
   assert(await evaluar('localStorage.length === 0 && sessionStorage.length === 0'), 'Se persistieron datos');
   assert(peticiones.filter(p => p.startsWith('/api/clientes?')).length === 3, 'Consultas repetidas durante la navegación móvil');
@@ -393,7 +421,7 @@ try {
   await esperar(() => evaluar("document.querySelectorAll('tbody tr').length === 6"));
   await evaluar("document.querySelector('tbody a').click()");
   await esperar(() => evaluar("document.querySelectorAll('.resumen article').length === 4 && document.body.textContent.includes('000012')"));
-  assert(await evaluar("location.pathname === '/app/clientes/1' && document.querySelectorAll('h1').length === 1 && document.querySelector('h1').textContent === 'Ficha de cliente'"), 'Ruta o título de ficha incorrecto');
+  assert(await evaluar("location.pathname === '/app/clientes/1' && document.querySelectorAll('h1').length === 1 && document.querySelector('h1').textContent === 'Cliente simulado 1'"), 'Ruta o título de ficha incorrecto');
   assert(await evaluar("document.querySelectorAll('.resumen article')[0].textContent.includes('100.00') && document.querySelectorAll('.resumen article')[1].textContent.includes('50.00')"), 'Se mezclaron deuda y crédito');
   for (const width of [1280, 375, 320]) {
     await comando('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 760 });
@@ -442,7 +470,7 @@ try {
     assert(escrituras === 4 && recibos.size === 4 && clientes.get(100).version === 3, 'Cantidad o versionado de escrituras inesperado');
     await evaluar("document.querySelector('app-ficha-cliente a').click()");
     await esperar(() => evaluar("!!document.querySelector('input[name=nombre]')"));
-    await evaluar("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Limpiar búsqueda').click()");
+    await evaluar("document.querySelector('app-clientes .busqueda .limpiar').click()");
     await esperar(() => evaluar("document.querySelectorAll('tbody tr').length === 7"));
     assert(await evaluar("document.querySelector('tbody').textContent.includes('PRUEBA UX033 CHROME EDITADA') && localStorage.length === 0 && sessionStorage.length === 0"), 'El listado no refleja el cambio o se persistieron datos');
   }
@@ -450,6 +478,7 @@ try {
     await comando('Page.navigate', { url: 'http://localhost:4200/app/guias' });
     await esperar(() => evaluar("document.querySelector('h1')?.textContent === 'Guías' && !!document.querySelector('#guia-numero')"));
     assert(!peticiones.some(p => p.startsWith('/api/guias')), 'Se inventó un listado general inicial');
+    await capturarGuia('busqueda-numero');
     for (const width of [1280, 375, 320]) {
       await comando('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 760 });
       assert(await evaluar('document.documentElement.scrollWidth <= innerWidth'), 'La búsqueda desborda la pantalla');
@@ -460,6 +489,7 @@ try {
     await buscarGuia('000012');
     await esperar(() => evaluar("document.querySelector('app-guias tbody')?.textContent.includes('000012') && document.querySelector('app-guias tbody')?.textContent.includes('Cliente simulado 1')"));
     assert(await evaluar("document.querySelector('app-guias tbody').textContent.includes('25/11/2026') && document.querySelector('app-guias tbody').textContent.includes('S/ 100.00')"), 'Fecha o moneda incorrecta');
+    await capturarGuia('resultado-numero');
     for (const width of [1280, 375, 320]) {
       await comando('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 760 });
       assert(await evaluar('document.documentElement.scrollWidth <= innerWidth'), 'La tabla desborda la página');
@@ -478,10 +508,12 @@ try {
     await evaluar("{const e=document.querySelector('#guia-cliente');e.value='Cliente';e.dispatchEvent(new Event('input'));document.querySelector('app-guias form').requestSubmit();}");
     await esperar(() => evaluar("document.querySelectorAll('.clientes button').length === 6"));
     const nombresAntes = peticiones.filter(p => p === '/api/clientes/6').length;
+    await capturarGuia('busqueda-clientes');
     await evaluar("document.querySelectorAll('.clientes button')[5].click()");
     await esperar(() => evaluar("document.querySelectorAll('app-guias tbody tr').length === 3"));
     assert(peticiones.filter(p => p === '/api/clientes/6').length === nombresAntes, 'Consulta por fila para completar nombres');
     assert(await evaluar("[...document.querySelectorAll('[aria-label=\"Paginación de guías\"] button')].find(b=>b.textContent.trim()==='Siguiente').disabled"), 'Se ignoró hasNext=false');
+    await capturarGuia('resultado-cliente');
     await evaluar("document.querySelector('app-guias tbody td:nth-child(2) a').click()");
     await esperar(() => evaluar("location.pathname === '/app/clientes/6' && !!document.querySelector('.identidad')"));
     await evaluar("document.querySelector('.lateral a[href=\"/app/guias\"]').click()");
@@ -510,6 +542,7 @@ try {
         assert(await evaluar("document.querySelector('[aria-label=\"Historial de ajustes\"]').textContent.includes('Actor de ajuste simulado')"), 'Actor de auditoría incorrecto');
         if (g.numeroGuia === '970005') {
           assert(await evaluar("document.querySelector('app-guia-detalle .cobranza p').textContent.includes('170.00') && document.querySelector('app-guia-detalle .cobranza table').textContent.includes('120.00') && document.querySelector('app-guia-detalle .resumen article:last-child').textContent.includes('50.00')"), 'Se confundió pago, aplicación o crédito');
+          await capturarGuia('detalle');
         }
         for (const width of [1280, 375, 320]) {
           await comando('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 760 });
@@ -531,7 +564,7 @@ try {
     assert(escrituras === 0, 'El ensayo de Guías realizó escrituras');
   }
   assert(fallos.length === 0, 'Se detectaron errores en la simulación');
-  if (!correccionGuias && !finanzasGuias && !probarCobranzas && !registroCobranzas && !creditoExistente && !reversionPagos && !probarDeudas && !probarIngresos && !probarMovimientos && !probarBodySecret) {
+  if (!probarFichaVisual && !probarClientesVisual && !probarCobranzasVisual && !correccionGuias && !finanzasGuias && !probarCobranzas && !registroCobranzas && !creditoExistente && !reversionPagos && !probarDeudas && !probarIngresos && !probarMovimientos && !probarBodySecret) {
   console.log(JSON.stringify({ resultado: 'OK', transporte: 'HTTP simulado, sin backend ni SQL', gestion, guias: probarGuias, detalle_guias: probarDetalle, registro_guias: registroGuias, escrituras_simuladas: escrituras, viewports: [1280, 375, 320], comprobaciones: registroGuias ? ['cliente real de respuesta', 'inactivo no seleccionable', 'número no automático', 'ceros iniciales', 'consulta antes de guardar', 'CSRF vigente', 'timeout después de persistir en memoria', 'sin reintento automático', 'consulta sin adoptar', 'replay misma clave/cuerpo', 'un registro simulado', 'HTTP 201 y detalle', 'recarga sin POST', 'VENDEDOR sin reportes', 'sin almacenamiento'] : probarGuias ? ['sin listado general inventado', 'ceros iniciales', 'ocho guías simuladas', 'cliente real de respuesta', 'fechas y PEN', 'sin duplicados', 'vacío 404', 'selección por cliente', 'sin N+1', 'hasNext', 'regreso con búsqueda', 'menú móvil y teclado', 'sin almacenamiento', ...(probarDetalle ? ['detalle por ID', 'apertura desde cliente', 'ocho importes y saldos simulados', 'pago/aplicación/crédito separados', 'actor y registro de ajuste', 'sin escrituras en ficha'] : [])] : ['restauración de ruta', 'seis filas simuladas', 'sin duplicación inicial', 'menú superpuesto', 'teclado y foco', 'enlace móvil', 'sin desbordamiento', 'búsqueda vacía', 'limpiar búsqueda', 'ficha por ID', 'deuda y crédito independientes', 'cuatro pestañas', 'ceros iniciales', 'sin consultas repetidas al cambiar pestaña', 'regreso con filtros', 'sin almacenamiento persistente', ...(gestion ? ['alta', 'edición precargada', 'cancelación sin escritura', 'desactivación y reactivación', 'CSRF recién renovado', 'recibos y versión', 'listado actualizado'] : [])] }));
   }
 } finally {

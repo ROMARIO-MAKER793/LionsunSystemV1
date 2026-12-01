@@ -13,11 +13,12 @@ describe('Layout y panel móvil', () => {
     const usuario = signal<Usuario | null>({ id: 1, nombre: 'Persona de prueba', username: 'prueba', rol: 'ADMINISTRADOR', activo: true });
     TestBed.configureTestingModule({ imports: [Layout], providers: [provideRouter([]), { provide: AutenticacionService, useValue: { usuario, cerrarSesion: vi.fn(() => of(undefined)) } }] });
   });
-  it('mantiene identidad y logout en el lateral y un solo título, sin cabecera secundaria', () => {
+  it('delega el título de Inicio al dashboard y conserva identidad, navegación y logout', () => {
     const fixture = TestBed.createComponent(Layout); fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
-    expect(host.querySelector('header')).toBeNull();
-    expect(host.querySelectorAll('h1').length).toBe(1);
+    expect(host.querySelector('.cabecera')).toBeNull();
+    expect(host.querySelector('.rotulo-nav')).toBeNull();
+    expect(host.querySelector('nav a[href="/app"]')?.textContent).toContain('Inicio');
     expect(host.querySelector('.lateral .cuenta')?.textContent).toContain('Persona de prueba');
     expect(host.querySelector('.lateral .salir')?.textContent).toContain('Cerrar sesión');
     expect(host.querySelector('dialog nav')).toBeNull();

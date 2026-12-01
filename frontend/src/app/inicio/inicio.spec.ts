@@ -38,13 +38,19 @@ describe('Inicio integrado con autenticación real y HTTP simulado', () => {
   let mock: HttpTestingController;
   let auth: AutenticacionService;
   beforeEach(() => {
+    // Un día distinto del primero evita que Hoy y Este mes sean el mismo rango.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-25T15:30:00Z'));
     // jsdom no implementa el comportamiento nativo de dialog de Chrome.
     Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function(this: HTMLDialogElement) { this.setAttribute('open', ''); } });
     Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function(this: HTMLDialogElement) { this.removeAttribute('open'); this.dispatchEvent(new Event('close')); } });
     TestBed.configureTestingModule({ providers: [provideRouter(routes), provideHttpClient(withNoXsrfProtection(), withInterceptors([autenticacionInterceptor])), provideHttpClientTesting()] });
     mock = TestBed.inject(HttpTestingController); auth = TestBed.inject(AutenticacionService);
   });
-  afterEach(() => { mock.verify(); vi.restoreAllMocks(); });
+  afterEach(() => {
+    try { mock.expectNone(r => r.url.endsWith('/cobranzas')); mock.verify(); }
+    finally { vi.restoreAllMocks(); vi.useRealTimers(); }
+  });
   function entrar(rol: Rol) {
     auth.ingresar('prueba', 'clave-prueba').subscribe();
     mock.expectOne('/api/auth/csrf').flush({ headerName: 'X-XSRF-TOKEN', parameterName: '_csrf', token: 'csrf-prelogin' });
@@ -60,7 +66,6 @@ describe('Inicio integrado con autenticación real y HTTP simulado', () => {
     expect(deudas.request.params.get('size')).toBe('5');
     deudas.flush({ totales: { tramos: [{ tramo: 'DIAS_0_30', importePendiente: 500, cantidadGuiasPendientes: 2 }] }, clientes: { contenido: [] } });
     }
-    mock.expectOne(r => r.url.endsWith('/cobranzas')).flush({ movimientos: { contenido: [] } });
   }
   it.each<Rol>(['ADMINISTRADOR', 'LECTOR'])('muestra las cuatro tarjetas con datos del servidor para %s', rol => {
     entrar(rol); const fixture = TestBed.createComponent(Inicio); fixture.detectChanges();
@@ -70,8 +75,9 @@ describe('Inicio integrado con autenticación real y HTTP simulado', () => {
     expect(fixture.nativeElement.textContent).toContain('120.00');
     expect(fixture.nativeElement.textContent).toContain('-S/ 25.00');
     expect(fixture.nativeElement.textContent).toContain('500.00');
-    expect(fixture.nativeElement.textContent).toContain('No hay pagos ni reversiones');
-    expect(fixture.nativeElement.textContent).toContain('0 a 30 días');
+    expect(fixture.nativeElement.textContent).toContain('Clientes con mayor deuda');
+    expect(fixture.nativeElement.textContent).not.toContain('Antigüedad de deudas');
+    expect(fixture.nativeElement.textContent).not.toContain('Últimos pagos y reversiones');
   });
   it('VENDEDOR navega al Inicio operativo sin solicitar reportes, incluso si invoca el servicio', async () => {
     entrar('VENDEDOR'); const harness = await RouterTestingHarness.create('/app');
@@ -91,6 +97,34 @@ describe('Inicio integrado con autenticación real y HTTP simulado', () => {
     await harness.fixture.whenStable();
     expect(auth.estaAutenticado()).toBe(false);
     expect(harness.routeNativeElement?.textContent).toContain('Iniciar sesión');
+  });
+  it.each<Rol>(['ADMINISTRADOR', 'LECTOR'])('muestra el ranking real recibido, sus enlaces y pagos sin confundir ausencias para %s', rol => {
+    entrar(rol); const fixture = TestBed.createComponent(Inicio); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.ranking').getAttribute('aria-busy')).toBe('true');
+    expect(fixture.nativeElement.querySelector('.ranking [role=status]').textContent).toContain('Cargando clientes');
+    const nombreLargo = 'Empresa ficticia de nombre extenso para comprobar identificación completa y navegación individual';
+    const clientes = [200,120,90,60,30].map((deudaPendienteTotal, i) => ({ clienteId: i + 1, nombre: i === 0 ? nombreLargo : `Empresa ficticia ${i + 1}`, deudaPendienteTotal,
+      ...(i === 2 ? {} : { ultimoPagoReal: i === 1 ? null : { fechaPago: '2026-11-04', cantidadPagosEnFecha: 2, cantidadRevertidosEnFecha: i === 3 ? 2 : 0 } }),
+    }));
+    mock.expectOne(r => r.url.endsWith('/resumen')).flush({ ...resumen, saldosActuales: { deudaTotal: 500, clientesConDeuda: 5 } });
+    const solicitud = mock.expectOne(r => r.url.endsWith('/deudores'));
+    expect(solicitud.request.params.get('orden')).toBe('DEUDA');
+    expect(solicitud.request.params.get('page')).toBe('0');
+    expect(solicitud.request.params.get('size')).toBe('5');
+    solicitud.flush({ clientes: { contenido: clientes } }); fixture.detectChanges();
+    const filas = fixture.nativeElement.querySelectorAll('.clientes-deudores li') as NodeListOf<HTMLElement>;
+    expect(filas.length).toBe(5);
+    expect(filas[0].querySelector('a')?.textContent).toBe(nombreLargo);
+    filas.forEach((fila, i) => {
+      expect(fila.querySelector('a')?.getAttribute('href')).toBe(`/app/clientes/${i + 1}`);
+      expect(fila.querySelector('.deuda-cliente')?.textContent).toContain(`${clientes[i].deudaPendienteTotal}.00`);
+    });
+    expect(filas[0].querySelector('time')?.getAttribute('datetime')).toBe('2026-11-04');
+    expect(filas[0].querySelector('time')?.textContent).toBe('04/11/2026');
+    expect(filas[1].textContent).toContain('Sin pagos registrados');
+    expect(filas[2].querySelector('.ultimo-pago')).toBeNull();
+    expect(filas[3].textContent).toContain('Reversiones en esa fecha: 2 de 2 pagos.');
+    expect(fixture.nativeElement.querySelectorAll('.tarjetas article').length).toBe(4);
   });
   it.each([0, 400, 401, 403, 500, 503])('maneja HTTP %s sin mostrar tarjetas ni exponer cuerpo del error', status => {
     entrar('ADMINISTRADOR'); const fixture = TestBed.createComponent(Inicio); fixture.detectChanges();
@@ -118,7 +152,7 @@ describe('Inicio integrado con autenticación real y HTTP simulado', () => {
     TestBed.inject(InicioService).resumen(resumen.periodo).subscribe({ error: e => status = e.status });
     expect(status).toBe(401); mock.expectNone(r => r.url.startsWith('/api/admin/'));
   });
-  it('conserva el resumen si falla una sección y muestra reversiones sin convertirlas en ingresos', () => {
+  it('conserva los cuatro KPI y la cobranza neta negativa si falla el ranking', () => {
     entrar('ADMINISTRADOR'); const fixture = TestBed.createComponent(Inicio); fixture.detectChanges();
     const solicitud = mock.expectOne(r => r.url.endsWith('/resumen'));
     expect(solicitud.request.headers.has('Authorization')).toBe(false);
@@ -126,14 +160,11 @@ describe('Inicio integrado con autenticación real y HTTP simulado', () => {
     expect(solicitud.request.headers.has('X-XSRF-TOKEN')).toBe(false);
     solicitud.flush(resumen);
     mock.expectOne(r => r.url.endsWith('/deudores')).flush({}, { status: 503, statusText: 'Unavailable' });
-    mock.expectOne(r => r.url.endsWith('/cobranzas')).flush({ movimientos: { contenido: [
-      { tipo: 'REVERSION_PAGO', referenciaId: 7, codigoPago: 'P-7', fechaEfectiva: '2026-11-25', cliente: { nombre: 'Cliente real de prueba' }, importeNeto: -50, estadoPagoActual: 'REVERTIDO' },
-    ] } });
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('.tarjetas article').length).toBe(4);
-    expect(fixture.nativeElement.querySelector('.pagos').textContent).toContain('Reversión');
-    expect(fixture.nativeElement.querySelector('.pagos').textContent).toContain('-S/ 50.00');
-    expect(fixture.nativeElement.querySelector('.pagos').textContent).toContain('Cliente real de prueba');
+    expect(fixture.nativeElement.querySelectorAll('.tarjetas article')[1].textContent).toContain('-S/ 25.00');
+    expect(fixture.nativeElement.querySelector('.ranking [role=alert]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.clientes-deudores')).toBeNull();
     expect(fixture.nativeElement.textContent).toContain('Reintentar consultas');
   });
   it('muestra ceros solamente cuando el servidor confirma un resumen vacío', () => {
@@ -143,7 +174,6 @@ describe('Inicio integrado con autenticación real y HTTP simulado', () => {
       cobranzasPeriodo: { neto: 0 }, saldosActuales: { deudaTotal: 0, clientesConDeuda: 0 },
     });
     mock.expectOne(r => r.url.endsWith('/deudores')).flush({ totales: { tramos: [] }, clientes: { contenido: [] } });
-    mock.expectOne(r => r.url.endsWith('/cobranzas')).flush({ movimientos: { contenido: [] } });
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Sin guías entregadas ni cobranza neta');
     expect(fixture.nativeElement.textContent).toContain('No hay clientes con deuda');
@@ -186,7 +216,6 @@ describe('Inicio integrado con autenticación real y HTTP simulado', () => {
       expect(solicitud.request.params.get('hasta')).toBe(esperado.hasta);
       solicitud.flush(resumen);
       mock.expectNone(r => r.url.endsWith('/deudores'));
-      mock.expectOne(r => r.url.endsWith('/cobranzas')).flush({ movimientos: { contenido: [] } });
     }
     botones[4].click(); fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('input[type=date]').length).toBe(2);
@@ -196,7 +225,7 @@ describe('Inicio integrado con autenticación real y HTTP simulado', () => {
     expect(fixture.componentInstance.aplicado).toEqual({ desde: '2026-11-01', hasta: '2026-11-10' });
     responder(false);
   });
-  it('emite 3 GET iniciales, 2 por cambio y ninguno al pulsar el periodo activo', () => {
+  it('emite 2 GET iniciales, 1 por cambio y ninguno al pulsar el periodo activo', () => {
     entrar('ADMINISTRADOR'); const fixture = TestBed.createComponent(Inicio); fixture.detectChanges();
     fixture.componentInstance.seleccionarPeriodo('mes'); responder();
     for (const periodo of ['hoy', 'ayer', 'semana', 'hoy'] as const) {
@@ -209,10 +238,10 @@ describe('Inicio integrado con autenticación real y HTTP simulado', () => {
   });
   it('conserva deudores en curso y cancela periodos antiguos con respuestas fuera de orden', () => {
     entrar('LECTOR'); const fixture = TestBed.createComponent(Inicio); fixture.detectChanges();
-    const viejas = mock.match(r => r.url.endsWith('/resumen') || r.url.endsWith('/cobranzas'));
+    const viejas = mock.match(r => r.url.endsWith('/resumen'));
     const deuda = mock.expectOne(r => r.url.endsWith('/deudores'));
     fixture.componentInstance.seleccionarPeriodo('hoy');
-    const intermedias = mock.match(r => r.url.endsWith('/resumen') || r.url.endsWith('/cobranzas'));
+    const intermedias = mock.match(r => r.url.endsWith('/resumen'));
     fixture.componentInstance.seleccionarPeriodo('ayer');
     expect(viejas.concat(intermedias).every(r => r.cancelled)).toBe(true);
     expect(deuda.cancelled).toBe(false);
@@ -220,11 +249,10 @@ describe('Inicio integrado con autenticación real y HTTP simulado', () => {
     const nuevo = { ...resumen, periodo: { ...fixture.componentInstance.aplicado }, ventasPorEntrega: { importeVigenteActual: 1234, cantidadGuiasEntregadas: 1 } };
     mock.expectOne(r => r.url.endsWith('/resumen')).flush(nuevo); fixture.detectChanges();
     expect(fixture.componentInstance.resumen().dato).toEqual(nuevo);
-    expect(fixture.componentInstance.movimientos().cargando).toBe(true);
+    expect(fixture.componentInstance.deudores().cargando).toBe(true);
     expect(fixture.nativeElement.querySelector('.tarjetas')).not.toBeNull();
     expect(() => viejas[0].flush(resumen)).toThrow();
     expect(fixture.componentInstance.resumen().dato).toEqual(nuevo);
-    mock.expectOne(r => r.url.endsWith('/cobranzas')).flush({ movimientos: { contenido: [] } });
     deuda.flush({ totales: { tramos: [] }, clientes: { contenido: [] } });
   });
   it('expira la reutilizacion, actualiza explicitamente e invalida tras futuras escrituras', () => {
@@ -241,9 +269,8 @@ describe('Inicio integrado con autenticación real y HTTP simulado', () => {
     entrar('ADMINISTRADOR'); const fixture = TestBed.createComponent(Inicio); fixture.detectChanges();
     mock.expectOne(r => r.url.endsWith('/resumen')).flush(resumen);
     mock.expectOne(r => r.url.endsWith('/deudores')).flush({}, { status: 503, statusText: 'Unavailable' });
-    mock.expectOne(r => r.url.endsWith('/cobranzas')).flush({ movimientos: { contenido: [] } });
     fixture.componentInstance.reintentar();
-    mock.expectNone(r => r.url.endsWith('/resumen') || r.url.endsWith('/cobranzas'));
+    mock.expectNone(r => r.url.endsWith('/resumen'));
     mock.expectOne(r => r.url.endsWith('/deudores')).flush({ totales: { tramos: [] }, clientes: { contenido: [] } });
     fixture.componentInstance.seleccionarPeriodo('hoy'); responder(false);
   });

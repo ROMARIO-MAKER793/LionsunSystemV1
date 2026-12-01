@@ -39,6 +39,9 @@ describe('Listado de clientes', () => {
     expect(req.request.params.get('page')).toBe('0'); expect(req.request.params.get('size')).toBe('20');
     req.flush([fila()]); f.detectChanges();
     expect(f.nativeElement.querySelectorAll('tbody tr').length).toBe(1);
+    const alta = f.nativeElement.querySelector('.nuevo-cliente');
+    if (rol === 'LECTOR') expect(alta).toBeNull();
+    else expect(alta?.getAttribute('href')).toBe('/app/clientes/nuevo');
     mock.expectNone(r => r.url.includes('/admin/'));
   });
   it('muestra seis filas y enlaces a sus identificadores reales sin importes inventados', () => {

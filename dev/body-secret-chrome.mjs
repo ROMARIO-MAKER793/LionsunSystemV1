@@ -12,13 +12,16 @@ export function simulacionBodySecret() {
     if(r.method==='GET'&&u.pathname.startsWith('/api/auth/'))return base.responder(r,u);
     fallos.push('Solicitud inesperada '+u.pathname);return {status:405,body:'{}'};
   }
-  async function ejecutar({comando,evaluar,esperar,assert}) {
+  async function ejecutar({comando,evaluar,esperar,assert,capturar}) {
+    const captura=async(etapa,selector)=>{if(capturar)await capturar({comando,evaluar,esperar,assert},etapa,selector);};
     const navegar=()=>comando('Page.navigate',{url:'http://localhost:4200/app/reportes/body-secret'});
     const listo=()=>esperar(()=>evaluar("document.querySelectorAll('app-body-secret article').length===4"));
     await navegar();await listo();
     assert(await evaluar("document.querySelector('app-body-secret .total').textContent.includes('100.45')"),'Total incorrecto');
     assert(await evaluar("document.querySelector('app-body-secret article').textContent.includes('S/ 0.00')"),'Falta empresa sin deuda');
     for(let i=0;i<4;i++)assert(await evaluar(`!!document.querySelector('app-body-secret a[href="/app/clientes/${101+i}"]')`),'Ficha individual incorrecta');
+    await captura('body-secret-resumen');
+    await captura('body-secret-empresas','.empresas');
     for(const width of [1280,375,320]) {
       await comando('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<760});
       assert(await evaluar('document.documentElement.scrollWidth<=innerWidth'),'Desbordamiento de la vista');
@@ -33,6 +36,7 @@ export function simulacionBodySecret() {
     for(codigo of ['BODY_SECRET_NO_HABILITADO','BODY_SECRET_CONFIGURACION_INVALIDA']) {
       await evaluar(`${boton}.click()`);await esperar(()=>evaluar("!!document.querySelector('app-body-secret [role=alert]')"));
       assert(await evaluar("!document.querySelector('app-body-secret .total')&&!document.querySelector('app-body-secret article')"),'Error muestra deuda parcial');
+      await captura(codigo==='BODY_SECRET_NO_HABILITADO'?'body-secret-deshabilitado':'body-secret-invalido');
     }
     codigo='';
     base.perfil('LECTOR');await navegar();await listo();
