@@ -26,15 +26,16 @@ public final class SesionesPrueba {
             var token = cliente.send(HttpRequest.newBuilder(uri.resolve("/api/auth/csrf")).GET().build(), HttpResponse.BodyHandlers.ofString());
             if (token.statusCode() != 200) throw new IllegalStateException("CSRF de prueba no disponible");
             var nodo = json.readTree(token.body());
-            String cuerpo = "username=" + URLEncoder.encode(usuario, StandardCharsets.UTF_8)
-                    + "&password=" + URLEncoder.encode(password, StandardCharsets.UTF_8);
-            var login = cliente.send(HttpRequest.newBuilder(uri.resolve("/api/auth/login"))
-                    .header("Content-Type", "application/x-www-form-urlencoded")
-                    .header(nodo.get("headerName").asText(), nodo.get("token").asText())
-                    .POST(HttpRequest.BodyPublishers.ofString(cuerpo)).build(), HttpResponse.BodyHandlers.ofString());
-            if (login.statusCode() != 204 && login.statusCode() != 401)
-                throw new IllegalStateException("Contrato login de prueba inesperado: " + login.statusCode());
-            if (login.statusCode() == 204) {
+            if (usuario != null) {
+                String cuerpo = "username=" + URLEncoder.encode(usuario, StandardCharsets.UTF_8)
+                        + "&password=" + URLEncoder.encode(password, StandardCharsets.UTF_8);
+                var login = cliente.send(HttpRequest.newBuilder(uri.resolve("/api/auth/login"))
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .header(nodo.get("headerName").asText(), nodo.get("token").asText())
+                        .POST(HttpRequest.BodyPublishers.ofString(cuerpo)).build(), HttpResponse.BodyHandlers.ofString());
+                if (login.statusCode() != 204 && login.statusCode() != 401)
+                    throw new IllegalStateException("Contrato login de prueba inesperado: " + login.statusCode());
+                // Un login rechazado también puede borrar la cookie CSRF anterior.
                 var renovado = cliente.send(HttpRequest.newBuilder(uri.resolve("/api/auth/csrf")).GET().build(), HttpResponse.BodyHandlers.ofString());
                 if (renovado.statusCode() != 200) throw new IllegalStateException("CSRF posterior al login no disponible");
             }

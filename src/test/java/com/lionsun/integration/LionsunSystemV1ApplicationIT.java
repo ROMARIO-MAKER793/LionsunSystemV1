@@ -39,11 +39,11 @@ class LionsunSystemV1ApplicationIT {
     private MSSQLServerContainer sql;
     private ConfigurableApplicationContext context;
     private String capability;
-    private final String database = "lionsun_f1_" + UUID.randomUUID().toString().replace("-", "");
+    private String database = "lionsun_f1_" + UUID.randomUUID().toString().replace("-", "");
     private final String password = "Ls!" + UUID.randomUUID() + "x9";
     private int port;
     private final HttpClient client = HttpClient.newHttpClient();
-    private final com.lionsun.testsupport.SesionesPrueba sesiones = new com.lionsun.testsupport.SesionesPrueba();
+    private com.lionsun.testsupport.SesionesPrueba sesiones = new com.lionsun.testsupport.SesionesPrueba();
     private final JsonMapper json = JsonMapper.builder().build();
     private final boolean diagnosticoGetF6 = Boolean.getBoolean("lionsun.f6.get.diagnostico");
     private boolean cierreFuncionalF6 = Boolean.getBoolean("lionsun.f6.cierre.funcional");
@@ -123,6 +123,27 @@ class LionsunSystemV1ApplicationIT {
                             new MapPropertySource("owned-container-only", properties));
                 }).run();
         port = Integer.parseInt(context.getEnvironment().getProperty("local.server.port"));
+    }
+    /** Los escenarios de vacío y totales absolutos necesitan datos y sesiones propios.
+     * Se conserva un solo contenedor; las bases anteriores desaparecen con él. */
+    private void prepararBaseVacia() throws Exception {
+        guardaEsperas.exigirSinEsperas();
+        assertTrue(sql.isRunning());
+        if (users().count() > 0) {
+            context.close();
+            ContainerOnlyDriver.revoke(capability);
+            database = "lionsun_f1_" + UUID.randomUUID().toString().replace("-", "");
+            sesiones = new com.lionsun.testsupport.SesionesPrueba();
+            try (var cn=DriverManager.getConnection(sql.getJdbcUrl(),sql.getUsername(),sql.getPassword());
+                    var st=cn.createStatement()) {
+                st.execute("CREATE DATABASE ["+database+"]");
+            }
+            capability=ContainerOnlyDriver.authorize(sql,database);
+            boot();
+        }
+        bootstrapCreatesOneAdministratorAndStoresOnlyBcrypt();
+        assertEquals(0,scalar("SELECT COUNT(*) FROM dbo.venta"));
+        assertEquals(0,scalar("SELECT COUNT(*) FROM dbo.pago"));
     }
     private Connection connection() throws SQLException {
         try(var etapa=etapaPrueba("JDBC:abrir-fixture")) {
@@ -682,8 +703,7 @@ class LionsunSystemV1ApplicationIT {
         String path="/api/guias/"+id, money=path+"/importe", change=importeRequest(0,"130.00");
         assertEquals(403,customer("PATCH",money,change,"seller.test","money-csrf",false).statusCode());
         assertEquals(400,customer("PATCH",money,change,"seller.test",null,true).statusCode());
-        var inactive=HttpRequest.newBuilder(customerRequest("PATCH",money,change,"seller.test","money-inactive",true),(name,value)->!name.equalsIgnoreCase("Cookie"))
-            .header("Cookie",cookieSesion("inactive.test",password)).build();
+        var inactive=customerRequest("PATCH",money,change,"inactive.test","money-inactive",true);
         assertEquals(401,client.send(inactive,HttpResponse.BodyHandlers.ofString()).statusCode());
         for(String invalid:List.of("0","-1","1.001","100000000000000000.00","null"))
             assertEquals(400,customer("PATCH",money,importeRequest(0,invalid),"seller.test","money-invalid",true).statusCode());
@@ -819,12 +839,20 @@ class LionsunSystemV1ApplicationIT {
     private int customerId;
     private String originalCustomerReceipt;
     private HttpRequest customerRequest(String method,String path,String body,String username,String key,boolean csrf) throws Exception {
+        String cookie=cookieSesion(username,password);
         var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path))
-            .header("Cookie",cookieSesion(username,password)).header("Content-Type","application/json")
+            .header("Cookie",cookie).header("Content-Type","application/json")
             .method(method,HttpRequest.BodyPublishers.ofString(body));
         if(key!=null) builder.header("Idempotency-Key",key);
         if(csrf) {
-            var token=cierreF6Activo?cierreF6Token(username):json.readTree(get("/api/auth/csrf",username,password).body());
+            tools.jackson.databind.JsonNode token;
+            if(cierreF6Activo) token=cierreF6Token(username);
+            else try(var etapa=etapaPrueba("HTTP:GET:/api/auth/csrf")) {
+                var respuesta=client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/auth/csrf"))
+                    .header("Cookie",cookie).GET().build(),HttpResponse.BodyHandlers.ofString());
+                assertEquals(200,respuesta.statusCode());
+                token=json.readTree(respuesta.body());
+            }
             builder.header(token.get("headerName").asText(),token.get("token").asText());
         }
         return builder.build();
@@ -1142,6 +1170,7 @@ class LionsunSystemV1ApplicationIT {
     }
     private void ejecutarSql(String sql) throws Exception {try(var c=connection();var st=c.createStatement()){st.execute(sql);}}
     @Test @Order(48) void deudoresContratoYCalculos() throws Exception {
+        prepararBaseVacia();habilitarSnapshotEfimero();
         String ruta="/api/clientes/deudores";
         assertEquals(401,get(ruta,null,null).statusCode());assertEquals(401,get(ruta,"inactive.test",password).statusCode());
         for(String q:List.of("?page=-1","?size=0","?size=101","?page=x"))assertEquals(400,get(ruta+q,"seller.test",password).statusCode());
@@ -1276,6 +1305,7 @@ class LionsunSystemV1ApplicationIT {
         }
     }
     @Test @Order(52) void snapshotHabilitacionYContrato() throws Exception {
+        prepararBaseVacia();
         habilitarSnapshotEfimero();
         assertTrue(evaluarSnapshot(s->filasSnapshot(0,21)).isEmpty());
         int a=crearClienteBusqueda("Snapshot A",null,"snap-a"),b=crearClienteBusqueda("Snapshot B",null,"snap-b");
@@ -1462,8 +1492,22 @@ class LionsunSystemV1ApplicationIT {
         uno=customerRequest("POST",rutaReversion(id),MOTIVO_REV,"admin.test","rev-race-c",true);
         dos=customerRequest("POST","/api/cobranzas",cobro(c,a,"100"),"seller.test","rev-race-new",true);
         r=competing(uno,dos,"SELECT id FROM dbo.cliente WITH (XLOCK,HOLDLOCK) WHERE id="+c);
-        assertEquals(201,r.get(0).statusCode());assertTrue(List.of(201,409).contains(r.get(1).statusCode()));
-        assertEquals(r.get(1).statusCode()==201?0:100,json.readTree(get("/api/guias/"+a,"seller.test",password).body()).get("saldoPendiente").asInt());
+        assertEquals(List.of(201,201),r.stream().map(HttpResponse::statusCode).toList());
+        // C3 admite un pago sobre guía saldada. Si cobra primero genera crédito;
+        // la reversión posterior reabre deuda sin consumir ese crédito automáticamente.
+        var nuevo=json.readTree(r.get(1).body());
+        var aplicado=nuevo.has("importeTotalAplicado")?nuevo.get("importeTotalAplicado").decimalValue():nuevo.get("importeAplicado").decimalValue();
+        var credito=nuevo.has("creditoGenerado")?nuevo.get("creditoGenerado").decimalValue():new java.math.BigDecimal("0.00");
+        var monto=new java.math.BigDecimal("100.00");
+        assertEquals(0,monto.compareTo(aplicado.add(credito)));
+        var cuenta=json.readTree(get("/api/clientes/"+c+"/estado-cuenta","seller.test",password).body());
+        c5Importe(aplicado,cuenta.get("totalAplicado"));
+        c5Importe(credito,cuenta.get("creditoDisponible"));
+        c5Importe(monto.subtract(aplicado),cuenta.get("deudaPendienteTotal"));
+        c5Importe(monto.subtract(aplicado),getJsonGuia("/api/guias/"+a).get("saldoPendiente"));
+        // Se conservan los tres pagos originales de ambas carreras, dos revertidos.
+        assertEquals(3,scalar("SELECT COUNT(*) FROM dbo.pago p JOIN dbo.cobranza c ON c.id=p.cobranza_id WHERE c.cliente_id="+c));
+        assertEquals(2,scalar("SELECT COUNT(*) FROM dbo.reversion_pago r JOIN dbo.pago p ON p.id=r.pago_id JOIN dbo.cobranza c ON c.id=p.cobranza_id WHERE c.cliente_id="+c));
     }
     @Test @Order(47) void reversionReplayConcurrenteYLectores() throws Exception {
         int c=crearClienteBusqueda("Reversion lectores",null,"rev-read-client");int a=guiaCobro(c,"880030");
@@ -1494,8 +1538,7 @@ class LionsunSystemV1ApplicationIT {
         var r=competing(cmd,cmd,"SELECT id FROM dbo.operacion WITH (TABLOCKX,HOLDLOCK)");
         assertEquals(List.of(201,201),r.stream().map(HttpResponse::statusCode).toList());assertEquals(r.get(0).body(),r.get(1).body());
         assertEquals(1,scalar("SELECT COUNT(*) FROM dbo.reversion_pago WHERE pago_id="+segundo));
-        var inactivo=HttpRequest.newBuilder(customerRequest("POST",ruta,MOTIVO_REV,"admin.test","rev-inactive",true),(n,v)->!n.equalsIgnoreCase("Cookie"))
-            .header("Cookie",cookieSesion("inactive.test",password)).build();
+        var inactivo=customerRequest("POST",ruta,MOTIVO_REV,"inactive.test","rev-inactive",true);
         assertEquals(401,client.send(inactivo,HttpResponse.BodyHandlers.ofString()).statusCode());
         int op=scalar("SELECT operacion_id FROM dbo.cobranza WHERE id="+json.readTree(p.body()).get("cobranzaId").asInt());
         int app=scalar("SELECT id FROM dbo.aplicacion_pago WHERE pago_id="+segundo);
@@ -1539,6 +1582,7 @@ class LionsunSystemV1ApplicationIT {
         c5Importe(suma,resumen.get("deudaTotal"));
     }
     @Test @Order(80) void resumenF6ContratoYSnapshotObligatorio() throws Exception {
+        prepararBaseVacia();
         creditoC4Bootstrap();
         assertEquals(0,scalar("SELECT snapshot_isolation_state FROM sys.databases WHERE name=DB_NAME()"));
         String ruta=f6Ruta("2026-01-01","2026-01-31");
@@ -1568,6 +1612,7 @@ class LionsunSystemV1ApplicationIT {
         verificarPoolEvaluacion();
     }
     @Test @Order(81) void resumenF6CicloFinancieroYFechas() throws Exception {
+        prepararBaseVacia();
         c5Iniciar();var cmds=new ArrayList<ComandoC5>();int c=c5Cliente(cmds,"f6-ciclo");
         int a=c5Guia(cmds,c,"960001","100.01","2026-01-01"),b=c5Guia(cmds,c,"960002","50","2026-01-31");
         var inicial=f6Resumen("2026-01-01","2026-01-31");f6Monto("150.01",inicial.get("ventasPorEntrega"),"importeVigenteActual");f6Conciliar();
@@ -2600,8 +2645,7 @@ class LionsunSystemV1ApplicationIT {
         assertEquals(1,scalar("SELECT COUNT(*) FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.ajuste') AND name='uq_ajuste_anulacion' AND is_unique=1 AND has_filter=1"));
         var cmds=new ArrayList<ComandoC5>();int c=c5Cliente(cmds,"anu-sin-pagos"),g=c5Guia(cmds,c,"950001","100","2026-01-01");
         String ruta=anulacionRuta(g),body=anulacionBody(g);var antes=c5Snapshot(c);
-        var req=customerRequest("POST",ruta,body,"admin.test","anu-sin",true);
-        assertEquals(401,client.send(HttpRequest.newBuilder(req,(n,v)->!n.equalsIgnoreCase("Cookie")).build(),HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(401,client.send(customerRequest("POST",ruta,body,null,"anu-sin",true),HttpResponse.BodyHandlers.ofString()).statusCode());
         assertEquals(403,customer("POST",ruta,body,"seller.test","anu-sin",true).statusCode());
         assertEquals(403,customer("POST",ruta,body,"admin.test","anu-sin",false).statusCode());
         assertEquals(400,customer("POST",ruta,body.replace("Mercaderia rechazada"," "),"admin.test","anu-sin",true).statusCode());
@@ -2776,7 +2820,7 @@ class LionsunSystemV1ApplicationIT {
         int c=crearClienteBusqueda("C4 preparación",null,"c4-preparacion");guiaCobro(c,"920000");creditoC4Pool();
     }
     @Test @Order(71) void creditoC4FuentesConsultasYReversion() throws Exception {
-        creditoC4Bootstrap();habilitarSnapshotEfimero();
+        c5Iniciar();
         int c=crearClienteBusqueda("C4 fuentes",null,"c4-fuentes");
         var a=creditoC4Ingreso(c,"100","2026-01-02","c4-a");
         var b=creditoC4Ingreso(c,"250","2026-01-01","c4-b");
@@ -2904,12 +2948,11 @@ class LionsunSystemV1ApplicationIT {
         } finally {proxyA.removeAdvisor(advisor);if(uno!=dos)proxyB.removeAdvisor(advisor);}
     }
     @Test @Order(74) void creditoC4Seguridad() throws Exception {
+        int operacionesAntes=scalar("SELECT COUNT(*) FROM dbo.operacion WHERE tipo='APLICAR_CREDITO'");
         creditoC4Bootstrap();int c=crearClienteBusqueda("C4 seguridad",null,"c4-seguridad"),g=guiaCobro(c,"920030");
-        var request=customerRequest("POST",creditoC4Ruta(c),creditoC4Body(g,"1"),"seller.test","c4-seguridad-clave",true);
-        var sinAuth=HttpRequest.newBuilder(request,(n,v)->!n.equalsIgnoreCase("Cookie")).build();
+        var sinAuth=customerRequest("POST",creditoC4Ruta(c),creditoC4Body(g,"1"),null,"c4-seguridad-clave",true);
         assertEquals(401,client.send(sinAuth,HttpResponse.BodyHandlers.ofString()).statusCode());
-        var inactivo=HttpRequest.newBuilder(request,(n,v)->!n.equalsIgnoreCase("Cookie"))
-            .header("Cookie",cookieSesion("inactive.test",password)).build();
+        var inactivo=customerRequest("POST",creditoC4Ruta(c),creditoC4Body(g,"1"),"inactive.test","c4-seguridad-clave",true);
         assertEquals(401,client.send(inactivo,HttpResponse.BodyHandlers.ofString()).statusCode());
         assertEquals(400,customer("POST",creditoC4Ruta(c),creditoC4Body(g,"1"),"seller.test",null,true).statusCode());
         var servicio=context.getBean(com.lionsun.cobranzas.service.AplicacionCreditoService.class);
@@ -2918,18 +2961,18 @@ class LionsunSystemV1ApplicationIT {
         try {
             assertThrows(org.springframework.security.access.AccessDeniedException.class,()->servicio.aplicar(c,"c4-sin-rol",new com.lionsun.cobranzas.dto.AplicarCreditoRequest(g,java.math.BigDecimal.ONE,"Motivo")));
         } finally {org.springframework.security.core.context.SecurityContextHolder.clearContext();}
-        assertEquals(0,scalar("SELECT COUNT(*) FROM dbo.operacion WHERE tipo='APLICAR_CREDITO'"));creditoC4Pool();
+        assertEquals(operacionesAntes,scalar("SELECT COUNT(*) FROM dbo.operacion WHERE tipo='APLICAR_CREDITO'"));creditoC4Pool();
     }
     @Test @Order(60) void cobranzaCreditoC3Preparacion() throws Exception {
         if(users().findByUsername("admin.test").isEmpty())bootstrapCreatesOneAdministratorAndStoresOnlyBcrypt();
         assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
         Files.writeString(Path.of("target/c3-preparacion-etapas.txt"),"inicio\n");
-        // Mismo fixture que falló antes de entrar a manualRollbackCompleto.
-        int c=crearClienteBusqueda("Manual rollback",null,"manual-rollback-client");
+        // Misma forma del fixture histórico, con claves y números propios de C3.
+        int c=crearClienteBusqueda("C3 preparación",null,"c3-preparacion-client");
         Files.writeString(Path.of("target/c3-preparacion-etapas.txt"),"cliente creado\n",StandardOpenOption.APPEND);
-        int a=guiaCobro(c,"850010");
+        int a=guiaCobro(c,"910010");
         Files.writeString(Path.of("target/c3-preparacion-etapas.txt"),"primera guía creada\n",StandardOpenOption.APPEND);
-        int b=guiaCobro(c,"850011");
+        int b=guiaCobro(c,"910011");
         assertEquals(100,getJsonGuia("/api/guias/"+a).get("saldoPendiente").asInt());
         assertEquals(100,getJsonGuia("/api/guias/"+b).get("saldoPendiente").asInt());
         var pool=context.getBean(HikariDataSource.class).getHikariPoolMXBean();
@@ -2941,7 +2984,7 @@ class LionsunSystemV1ApplicationIT {
         Files.writeString(Path.of("target/c3-preparacion-etapas.txt"),"dos guías; sin transacciones abiertas ni conexiones prestadas\n",StandardOpenOption.APPEND);
     }
     @Test @Order(61) void cobranzaCreditoC3DistribucionYConsultas() throws Exception {
-        habilitarSnapshotEfimero();
+        c5Iniciar();
         int c=crearClienteBusqueda("C3 prioridad",null,"c3-cliente");
         int a=guiaCobro(c,"910123"),b=guiaCobro(c,"910100"),d=guiaCobro(c,"910110");
         assertEquals(200,customer("PATCH","/api/guias/"+a,"{\"version\":0,\"motivo\":\"Entrega\",\"fechaEntrega\":\"2026-02-01\"}","seller.test","c3-fecha",true).statusCode());
@@ -3131,8 +3174,7 @@ class LionsunSystemV1ApplicationIT {
         int id=guiaCobro(cliente,"820001");String body=cobro(cliente,id,"40.00");
         assertEquals(403,customer("POST","/api/cobranzas",body,"seller.test","cobro-csrf",false).statusCode());
         assertEquals(400,customer("POST","/api/cobranzas",body,"seller.test",null,true).statusCode());
-        var inactive=HttpRequest.newBuilder(customerRequest("POST","/api/cobranzas",body,"seller.test","cobro-inactive",true),(n,v)->!n.equalsIgnoreCase("Cookie"))
-            .header("Cookie",cookieSesion("inactive.test",password)).build();
+        var inactive=customerRequest("POST","/api/cobranzas",body,"inactive.test","cobro-inactive",true);
         assertEquals(401,client.send(inactive,HttpResponse.BodyHandlers.ofString()).statusCode());
         for(String monto:List.of("0","-1","1.001","100000000000000000.00"))
             assertEquals(400,customer("POST","/api/cobranzas",cobro(cliente,id,monto),"seller.test","invalid-money",true).statusCode());
@@ -3567,7 +3609,7 @@ class LionsunSystemV1ApplicationIT {
             assertEquals(404,get(path.replace("/"+c+"/","/2147483647/"),"seller.test",password).statusCode());
         }
         assertEquals(0,json.readTree(get(ruta,"seller.test",password).body()).get("creditoDisponibleTotal").decimalValue().signum());
-        int g1=guiaCobro(c,"892001"),g2=guiaCobro(c,"892002");
+        int g1=guiaCobro(c,"893901"),g2=guiaCobro(c,"893902");
         int lleno=pagoCreditoFixture(c,"100.00");aplicacionCreditoFixture(lleno,g1,"100.00");
         int revertido=pagoCreditoFixture(c,"60.00"),ar=aplicacionCreditoFixture(revertido,g1,"60.00");
         int rev=operacionCreditoFixture("REVERTIR_PAGO");compensacionCreditoFixture(ar,rev,"60.00");
@@ -3918,7 +3960,8 @@ class LionsunSystemV1ApplicationIT {
         for(String campo:List.of("password","huella","recibo_json"))assertFalse(actual.toString().contains(campo));
         var stats=context.getBean(EntityManagerFactory.class).unwrap(org.hibernate.SessionFactory.class).getStatistics();stats.setStatisticsEnabled(true);
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("seller.test","unused",org.springframework.security.core.authority.AuthorityUtils.createAuthorityList("ROLE_VENDEDOR")));
-        try{stats.clear();context.getBean(com.lionsun.clientes.service.EstadoCuentaService.class).obtener(c);assertEquals(7,stats.getQueryExecutionCount());}
+        // V10 añade la lectura por lote de cierres/anulaciones; sigue sin N+1.
+        try{stats.clear();context.getBean(com.lionsun.clientes.service.EstadoCuentaService.class).obtener(c);assertEquals(8,stats.getQueryExecutionCount());}
         finally{stats.setStatisticsEnabled(false);org.springframework.security.core.context.SecurityContextHolder.clearContext();}
         for(var recibo:List.of(directo,fifo,manual))try(var conn=connection();var st=conn.createStatement();var rs=st.executeQuery("SELECT recibo_json FROM dbo.operacion WHERE id="+json.readTree(recibo.body()).get("operacionId").asInt())){assertTrue(rs.next());assertEquals(recibo.body(),rs.getString(1));}
         int liquidado=crearClienteBusqueda("Liquidado",null,"cuenta-liquidado");int g=guiaCobro(liquidado,"870030");

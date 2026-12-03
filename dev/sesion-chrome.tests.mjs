@@ -143,7 +143,11 @@ try {
   assert(replay.status === 401, 'Una cookie cerrada pudo reutilizarse');
   await login('admin.auth'); await logout();
   await login('lector.auth');
-  assert(await evaluar("document.querySelectorAll('.lateral nav button').length === 1"), 'Navegación LECTOR incorrecta');
+  const rutasLector = await evaluar("[...document.querySelectorAll('.lateral nav a')].map(a => a.getAttribute('href'))");
+  assert(JSON.stringify(rutasLector) === JSON.stringify(['/app', '/app/clientes', '/app/guias', '/app/cobranzas', '/app/reportes']), 'Navegación LECTOR incorrecta');
+  await evaluar("document.querySelector('.lateral nav a[href=\"/app/clientes\"]').click()");
+  await esperar(() => evaluar("location.pathname === '/app/clientes' && !!document.querySelector('app-clientes')"), 'LECTOR no pudo navegar a Clientes');
+  assert(await evaluar("!document.querySelector('a[href=\"/app/clientes/nuevo\"]')"), 'LECTOR tiene acceso visible al alta de clientes');
   await logout();
   const antesVendedor = reportes(); await login('seller.auth', false);
   assert(reportes() === antesVendedor, 'VENDEDOR solicitó reportes administrativos');
