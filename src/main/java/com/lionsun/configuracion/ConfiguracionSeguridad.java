@@ -55,6 +55,8 @@ public class ConfiguracionSeguridad {
                         }))
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        // Solo shell y recursos públicos; las reglas de /api permanecen debajo.
+                        .requestMatchers(ControladorFrontend::esRutaPublica).permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/auth/csrf").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers("/api/auth/me").authenticated()

@@ -171,6 +171,28 @@
 	</build>
 	<profiles>
 		<profile>
+			<id>jar-local</id>
+			<properties>
+				<jar.local.directory>target/jar-local</jar.local.directory>
+			</properties>
+			<build>
+				<!-- dev/jar-local.ps1 compila Angular primero en este mismo directorio. -->
+				<directory>${project.basedir}/${jar.local.directory}</directory>
+				<resources>
+					<resource>
+						<directory>src/main/resources</directory>
+						<filtering>false</filtering>
+					</resource>
+					<resource>
+						<directory>${project.build.directory}/angular/browser</directory>
+						<targetPath>static/ui</targetPath>
+						<filtering>false</filtering>
+						<excludes><exclude>**/*.map</exclude></excludes>
+					</resource>
+				</resources>
+			</build>
+		</profile>
+		<profile>
 			<id>integration</id>
 			<build>
 				<plugins>

@@ -22,6 +22,9 @@ final class FiltroEstadoSesion extends OncePerRequestFilter {
     FiltroEstadoSesion(UsuarioRepository usuarios) { this.usuarios = usuarios; }
 
     @Override protected boolean shouldNotFilter(HttpServletRequest request) {
+        // El shell público debe poder cargar incluso con sesión vencida o SQL no disponible.
+        // La identidad y el rol se siguen revalidando al acceder a las API protegidas.
+        if (ControladorFrontend.esRutaPublica(request)) return true;
         String ruta = request.getServletPath();
         return (request.getMethod().equals("GET") && ruta.equals("/api/auth/csrf"))
                 || (request.getMethod().equals("POST")
