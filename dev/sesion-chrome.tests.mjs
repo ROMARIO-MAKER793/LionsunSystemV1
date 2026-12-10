@@ -91,7 +91,9 @@ try {
       if (mensaje.error) p?.reject(new Error('Chrome rechazó una orden de comprobación')); else p?.resolve(mensaje.result);
     } else if (mensaje.method === 'Network.requestWillBeSent' && mensaje.params.request.url.startsWith(origen + '/api/')) {
       const req = mensaje.params.request;
-      peticiones.push({ ruta: new URL(req.url).pathname, metodo: req.method, basic: Object.keys(req.headers).some(h => h.toLowerCase() === 'authorization') });
+      const url = new URL(req.url);
+      peticiones.push({ ruta: url.pathname, desde: url.searchParams.get('desde'), hasta: url.searchParams.get('hasta'),
+        metodo: req.method, basic: Object.keys(req.headers).some(h => h.toLowerCase() === 'authorization') });
     }
   });
   socket.addEventListener('close', () => { for (const p of pendientes.values()) p.reject(new Error('Chrome terminó la conexión')); pendientes.clear(); });
@@ -111,12 +113,36 @@ try {
   await esperar(async () => await evaluar("performance.getEntriesByType('navigation')[0]?.type === 'reload'") && await panelListo(), 'No se restauró la identidad al recargar');
   resultados.push({ paso: 'recarga', total_observado_ms: Math.round(performance.now() - antesRecargar) });
   assert(peticiones.filter(p => p.ruta === '/api/auth/login').length === 1, 'Recargar repitió login');
-  for (const nombre of ['Hoy', 'Ayer', '7 días', 'Este mes']) {
-    const antes = reportes(); const inicio = performance.now();
+  const ranking = () => evaluar("document.querySelector('.ranking .clientes-deudores')?.innerText");
+  const rankingInicial = await ranking();
+  assert(rankingInicial, 'No se mostró el ranking de deudores tras recargar');
+  const hoy = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone: 'America/Lima' }).format(new Date());
+  const mover = dias => {
+    const fecha = new Date(`${hoy}T12:00:00Z`);
+    fecha.setUTCDate(fecha.getUTCDate() + dias);
+    return fecha.toISOString().slice(0, 10);
+  };
+  const aPantalla = fecha => fecha.split('-').reverse().join('/');
+  const primerDia = `${hoy.slice(0, 7)}-01`;
+  let rangoAnterior = `${primerDia}/${hoy}`;
+  for (const [nombre, desde, hasta] of [
+    ['Hoy', hoy, hoy], ['Ayer', mover(-1), mover(-1)], ['7 días', mover(-6), hoy], ['Este mes', primerDia, hoy],
+  ]) {
+    const antes = peticiones.length; const inicio = performance.now();
+    const rango = `${desde}/${hasta}`;
+    const solicitudesEsperadas = Number(rango !== rangoAnterior);
     await evaluar("[...document.querySelectorAll('.periodos button')].find(b => b.textContent.trim() === " + JSON.stringify(nombre) + ').click()');
-    await esperar(panelListo, 'Cambio de período no terminó');
-    assert(reportes() - antes === 2, 'Cambio de período no conservó deudores o duplicó consultas');
-    resultados.push({ paso: nombre, total_observado_ms: Math.round(performance.now() - inicio), solicitudes: reportes() - antes });
+    const periodoVisible = `${aPantalla(desde)} al ${aPantalla(hasta)}`;
+    await esperar(async () => await panelListo() && await evaluar("document.querySelector('.periodo')?.textContent.trim().endsWith(" + JSON.stringify(periodoVisible) + ')'),
+      'No se mostró el resumen del período ' + nombre);
+    const consultas = peticiones.slice(antes).filter(p => p.ruta.startsWith('/api/admin/reportes/'));
+    assert(!consultas.some(p => p.ruta === '/api/admin/reportes/deudores') && await ranking() === rankingInicial,
+      'Cambiar a ' + nombre + ' no conservó el ranking vigente de deudores');
+    assert(consultas.length === solicitudesEsperadas && consultas.every(p =>
+      p.metodo === 'GET' && p.ruta === '/api/admin/reportes/resumen' && p.desde === desde && p.hasta === hasta),
+      'Solicitudes de resumen inesperadas para ' + nombre);
+    resultados.push({ paso: nombre, total_observado_ms: Math.round(performance.now() - inicio), solicitudes: consultas.length });
+    rangoAnterior = rango;
   }
   await comando('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
   await esperar(() => evaluar("innerWidth === 375 && document.querySelector('.menu').getClientRects().length > 0"), 'No se estabilizó el viewport móvil');

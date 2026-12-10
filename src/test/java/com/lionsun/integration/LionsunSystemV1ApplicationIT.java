@@ -255,6 +255,7 @@ class LionsunSystemV1ApplicationIT {
         assertTrue(mappings.getHandlerMethods().values().stream().allMatch(handler ->
                 handler.getBeanType().equals(com.lionsun.identidad.controller.UsuarioController.class)
                 || handler.getBeanType().equals(com.lionsun.clientes.controller.ClienteController.class)
+                || handler.getBeanType().equals(com.lionsun.configuracion.ControladorFrontend.class)
                 || Set.of(com.lionsun.guias.controller.GuiaController.class,
                     com.lionsun.guias.controller.AnulacionGuiaController.class,
                     com.lionsun.cobranzas.controller.CobranzaController.class,

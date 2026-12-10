@@ -49,7 +49,12 @@ class FrontendEmpaquetadoTest {
     @ValueSource(strings = {"/", "/login", "/app", "/app/clientes/17", "/app/guias/3/corregir",
             "/app/cobranzas/nueva", "/app/reportes/body-secret", "/app/ruta-desconocida"})
     void recargaDeNavegacionEntregaSoloElShell(String ruta) throws Exception {
-        mvc.perform(get(ruta).servletPath(ruta)).andExpect(status().isOk())
+        // MockMvc rechaza "/" en el builder, pero ese es el servletPath de la ruta raiz.
+        var peticion = get(ruta).with(request -> {
+            request.setServletPath(ruta);
+            return request;
+        });
+        mvc.perform(peticion).andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("text/html"))
                 .andExpect(content().string(containsString("fixture-shell-empaquetado")))
                 .andExpect(header().string("Cache-Control", containsString("no-store")))
