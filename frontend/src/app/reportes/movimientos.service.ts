@@ -4,8 +4,8 @@ import { defer, map, throwError } from 'rxjs';
 import { AutenticacionService } from '../auth/autenticacion.service';
 import { decimal, entero, fecha, instante, invalido, jsonExacto, objeto, texto } from '../shared/json-exacto';
 
-export const tiposAjuste = { INICIAL:'Creación de guía', CORRECCION_CARGO:'Aumento de importe', CORRECCION_ABONO:'Reducción de importe', ANULACION:'Anulación de guía' };
-const operaciones = { INICIAL:'REGISTRAR_GUIA', CORRECCION_CARGO:'CORREGIR_IMPORTE_GUIA', CORRECCION_ABONO:'CORREGIR_IMPORTE_GUIA', ANULACION:'ANULAR_GUIA' };
+export const tiposAjuste = { INICIAL:'Creación de guía', APERTURA_HISTORICA:'Apertura histórica', CORRECCION_CARGO:'Aumento de importe', CORRECCION_ABONO:'Reducción de importe', ANULACION:'Anulación de guía' };
+const operaciones = { INICIAL:'REGISTRAR_GUIA', APERTURA_HISTORICA:'REGISTRAR_APERTURA_HISTORICA', CORRECCION_CARGO:'CORREGIR_IMPORTE_GUIA', CORRECCION_ABONO:'CORREGIR_IMPORTE_GUIA', ANULACION:'ANULAR_GUIA' };
 export interface AjusteGuia { ajusteId:number; tipo:keyof typeof tiposAjuste; guiaId:number; numeroGuia:string; monto:string; variacionObligacion:string; fechaEfectiva:string; operacionId:number; tipoOperacion:string; secuencia:number; actor:{id:number;nombre:string}; registradoEn:string; motivo:string|null }
 export interface HistorialAjustes { clienteId:number; filtros:{guiaId:number|null}; movimientos:{contenido:AjusteGuia[];page:number;size:number;totalElementos:number;totalPaginas:number;hasNext:boolean}; consultadoEn:string;zonaNegocio:string }
 export function leerAjustes(raw:string, clienteId:number, guiaId:number|null, page:number):HistorialAjustes {
@@ -16,7 +16,7 @@ export function leerAjustes(raw:string, clienteId:number, guiaId:number|null, pa
     if(!Object.hasOwn(tiposAjuste,tipo)||m['tipoOperacion']!==operaciones[tipo])return invalido();
     const monto=decimal(m['monto']),variacionObligacion=decimal(m['variacionObligacion'],true),id=entero(m['guiaId']),numeroGuia=texto(m['numeroGuia']);
     const motivo=m['motivo']===null?null:texto(m['motivo']);
-    if(monto==='0.00'||variacionObligacion!==(['INICIAL','CORRECCION_CARGO'].includes(tipo)?monto:'-'+monto)||!/^\d{6}$/.test(numeroGuia)||(guiaId!==null&&id!==guiaId)||(tipo!=='INICIAL'&&!motivo?.trim()))return invalido();
+    if(monto==='0.00'||variacionObligacion!==(['INICIAL','APERTURA_HISTORICA','CORRECCION_CARGO'].includes(tipo)?monto:'-'+monto)||!/^\d{6}$/.test(numeroGuia)||(guiaId!==null&&id!==guiaId)||(tipo!=='INICIAL'&&!motivo?.trim()))return invalido();
     return {ajusteId:entero(m['ajusteId']),tipo,guiaId:id,numeroGuia,monto,variacionObligacion,fechaEfectiva:fecha(m['fechaEfectiva']),operacionId:entero(m['operacionId']),tipoOperacion:texto(m['tipoOperacion']),secuencia:entero(m['secuencia']),actor:{id:entero(actor['id']),nombre:texto(actor['nombre'])},registradoEn:instante(m['registradoEn']),motivo};
   });
   return {clienteId,filtros:{guiaId},movimientos:{contenido,page,size:20,totalElementos:entero(p['totalElementos'],0,Number.MAX_SAFE_INTEGER),totalPaginas:entero(p['totalPaginas'],0,Number.MAX_SAFE_INTEGER),hasNext:p['hasNext']},consultadoEn:instante(r['consultadoEn']),zonaNegocio:'America/Lima'};

@@ -2,7 +2,11 @@ import type { GuiaCliente, AplicacionConsulta, CobranzaCliente } from '../client
 
 export interface GuiaDetalle extends GuiaCliente {
   vendedorId: number | null; cantidadDocenas: number | null; observaciones: string | null;
-  origen: string; importeInicial: number; saldoInicial: number; version: number;
+  origen: string; importeInicial: number | null; saldoInicial: number; version: number;
+  aperturaHistorica?: { fechaCorte: string; pagoPrevioDocumentado: number | null };
+  importesHistoricos?: {
+    original: string | null; pagoPrevio: string | null; apertura: string; vigente: string; pendiente: string;
+  };
   operacionAnulacionId: number | null; fechaAnulacion: string | null;
 }
 export interface AplicacionesCobranza { cobranza: CobranzaCliente; aplicaciones: AplicacionConsulta[] }

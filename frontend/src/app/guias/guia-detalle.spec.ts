@@ -59,6 +59,18 @@ describe('Detalle de guía: solo lectura con sesión', () => {
     const cards = host.querySelectorAll('.resumen article'); expect(cards[0].textContent).toContain('200.00'); expect(cards[1].textContent).toContain('120.00'); expect(cards[2].textContent).toContain('50.00');
     expect(host.querySelector('.resumen')?.textContent).not.toContain('80.00'); expect(host.querySelector('.identidad')?.textContent).toContain('25/11/2026');
   });
+  it('muestra el saldo de apertura por separado cuando el original se desconoce', async () => {
+    const h = await abrir();
+    const dto = { ...guia(), origen: 'HISTORICA', vendedorId: null, cantidadDocenas: null,
+      importeInicial: null, saldoInicial: 600, aperturaHistorica: { fechaCorte: '2026-11-01', pagoPrevioDocumentado: null } };
+    req('/api/guias/11').flush(JSON.stringify(dto).replace('"saldoInicial":600', '"saldoInicial":99999999999999999.99'));
+    asociados(11, 1, []); h.detectChanges();
+    const identidad = h.routeNativeElement?.querySelector('.datos')?.textContent;
+    expect(identidad).toContain('Importe original documentado');
+    expect(identidad).toContain('No documentado');
+    expect(identidad).toContain('99,999,999,999,999,999.99');
+    expect(identidad).toContain('2026-11-01');
+  });
   it('abre desde Guías y regresa conservando número sin cachear importes', async () => {
     TestBed.inject(GuiasService).recordar({ modo: 'numero', numero: '000012', clienteId: null, page: 0 });
     const h = await RouterTestingHarness.create('/app/guias'); req('/api/guias').flush(guia()); req('/api/clientes/1').flush(cliente()); h.detectChanges();

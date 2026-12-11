@@ -140,7 +140,8 @@ class RolLectorIT {
         return estado;
     }
     @Test void migracionConservaRolesYRechazaOtros() {
-        assertEquals("11",jdbc.queryForObject("SELECT TOP(1) version FROM dbo.flyway_schema_history WHERE success=1 AND version IS NOT NULL ORDER BY installed_rank DESC",String.class));
+        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM dbo.flyway_schema_history WHERE success=1 AND version='11'",Integer.class));
+        assertEquals("12",jdbc.queryForObject("SELECT TOP(1) version FROM dbo.flyway_schema_history WHERE success=1 AND version IS NOT NULL ORDER BY installed_rank DESC",String.class));
         assertEquals("ADMINISTRADOR",jdbc.queryForObject("SELECT rol FROM dbo.usuario WHERE id=?",String.class,admin));
         assertEquals("VENDEDOR",jdbc.queryForObject("SELECT rol FROM dbo.usuario WHERE id=?",String.class,seller));
         assertEquals("LECTOR",jdbc.queryForObject("SELECT rol FROM dbo.usuario WHERE id=?",String.class,lector));

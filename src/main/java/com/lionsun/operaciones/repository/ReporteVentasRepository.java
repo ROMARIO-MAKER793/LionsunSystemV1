@@ -36,7 +36,7 @@ public class ReporteVentasRepository {
     private static final String BASE = """
         WITH seleccion AS (
           SELECT v.* FROM dbo.venta v
-          WHERE (:cliente IS NULL OR v.cliente_id=:cliente)
+          WHERE v.origen='NUEVA' AND (:cliente IS NULL OR v.cliente_id=:cliente)
             AND (:vendedor IS NULL OR v.vendedor_id=:vendedor)
         ), ajustes AS (
           SELECT a.venta_id,

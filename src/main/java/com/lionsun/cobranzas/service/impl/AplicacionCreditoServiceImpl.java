@@ -61,6 +61,8 @@ public class AplicacionCreditoServiceImpl implements AplicacionCreditoService {
    for(var fuente:antesCredito.fuentes()) {
     if(restante.signum()==0) break;
     if(fuente.fechaPago()==null || fuente.fechaPago().isAfter(fecha)) throw error(HttpStatus.INTERNAL_SERVER_ERROR);
+    if(guia.aperturaHistorica()!=null && fuente.fechaPago().isBefore(guia.aperturaHistorica().fechaCorte()))
+     throw error(HttpStatus.CONFLICT);
     var importe=restante.min(fuente.disponible());
     if(importe.signum()<=0) throw error(HttpStatus.INTERNAL_SERVER_ERROR);
     var a=new AplicacionPago();a.setPago(em.getReference(Pago.class,fuente.pagoId()));

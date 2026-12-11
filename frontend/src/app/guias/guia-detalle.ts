@@ -36,7 +36,7 @@ export class DetalleGuia {
   readonly historial = signal(inicial<HistorialGuia>());
   readonly paginas = { aplicaciones: 0, historial: 0 };
   readonly metodos: Record<string, string> = { EFECTIVO: 'Efectivo', YAPE: 'Yape', PLIN: 'Plin', TRANSFERENCIA_BCP: 'Transferencia BCP' };
-  readonly tipos: Record<string, string> = { INICIAL: 'Registro inicial', CORRECCION_CARGO: 'Corrección de cargo', CORRECCION_ABONO: 'Corrección de abono', ANULACION: 'Anulación' };
+  readonly tipos: Record<string, string> = { INICIAL: 'Registro inicial', APERTURA_HISTORICA: 'Apertura histórica', CORRECCION_CARGO: 'Corrección de cargo', CORRECCION_ABONO: 'Corrección de abono', ANULACION: 'Anulación' };
   constructor() {
     inject(DestroyRef).onDestroy(() => this.cancelar());
     this.auth.alCerrar.pipe(takeUntilDestroyed()).subscribe(() => {

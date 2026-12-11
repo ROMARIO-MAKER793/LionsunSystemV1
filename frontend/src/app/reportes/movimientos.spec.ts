@@ -14,7 +14,7 @@ import { MovimientosReporte } from './movimientos';
 import { leerAjustes,MovimientosService,tiposAjuste } from './movimientos.service';
 const c={id:50,nombre:'Cliente ficticio',activo:false,documento:null};
 const URL='/api/admin/clientes/50/movimientos-guias';
-const ajuste=(tipo:keyof typeof tiposAjuste='CORRECCION_ABONO')=>({ajusteId:1,tipo,guiaId:120,numeroGuia:'000029',monto:50,variacionObligacion:['INICIAL','CORRECCION_CARGO'].includes(tipo)?50:-50,fechaEfectiva:'2026-11-27',operacionId:90,tipoOperacion:tipo==='INICIAL'?'REGISTRAR_GUIA':tipo==='ANULACION'?'ANULAR_GUIA':'CORREGIR_IMPORTE_GUIA',secuencia:1,actor:{id:7,nombre:'Responsable de esta operación'},registradoEn:'2026-11-29T04:30:00Z',motivo:tipo==='INICIAL'?null:'Corrección de ensayo'});
+const ajuste=(tipo:keyof typeof tiposAjuste='CORRECCION_ABONO')=>({ajusteId:1,tipo,guiaId:120,numeroGuia:'000029',monto:50,variacionObligacion:['INICIAL','APERTURA_HISTORICA','CORRECCION_CARGO'].includes(tipo)?50:-50,fechaEfectiva:'2026-11-27',operacionId:90,tipoOperacion:tipo==='INICIAL'?'REGISTRAR_GUIA':tipo==='APERTURA_HISTORICA'?'REGISTRAR_APERTURA_HISTORICA':tipo==='ANULACION'?'ANULAR_GUIA':'CORREGIR_IMPORTE_GUIA',secuencia:1,actor:{id:7,nombre:'Responsable de esta operación'},registradoEn:'2026-11-29T04:30:00Z',motivo:tipo==='INICIAL'?null:'Corrección de ensayo'});
 const datos=(page=0,guiaId:number|null=null)=>({clienteId:50,filtros:{guiaId},movimientos:{contenido:[ajuste()],page,size:20,totalElementos:1,totalPaginas:1,hasNext:false},consultadoEn:'2026-11-29T04:30:00Z',zonaNegocio:'America/Lima'});
 let http:HttpTestingController,cierre:Subject<void>;
 const usuario=signal<Usuario|null>(null);

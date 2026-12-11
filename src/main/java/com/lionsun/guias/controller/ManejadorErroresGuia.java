@@ -10,7 +10,8 @@ public class ManejadorErroresGuia {
  public ResponseEntity<Void> conflicto(DataIntegrityViolationException exception) {
   for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
    if (cause instanceof org.hibernate.exception.ConstraintViolationException violation
-       && "uq_venta_numero".equals(violation.getConstraintName())) {
+       && ("uq_venta_numero".equals(violation.getConstraintName())
+          || "uq_venta_fila_apertura".equals(violation.getConstraintName()))) {
     var sql = violation.getSQLException();
     if (sql != null && (sql.getErrorCode() == 2627 || sql.getErrorCode() == 2601)
         && "23000".equals(sql.getSQLState())) {

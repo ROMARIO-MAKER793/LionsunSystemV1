@@ -12,6 +12,7 @@ import com.lionsun.operaciones.service.*;
 import com.lionsun.auditoria.entity.HistorialCambio;
 import com.lionsun.auditoria.repository.HistorialCambioRepository;
 import java.math.RoundingMode;
+import java.math.BigDecimal;
 import java.time.*;
 import org.springframework.stereotype.Service;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -138,11 +139,12 @@ public class GuiaServiceImpl implements GuiaService {
   if(!venta.getCliente().getId().equals(clienteId)) throw new ResponseStatusException(HttpStatus.CONFLICT);
  }
  private static final java.math.BigDecimal MAXIMO = new java.math.BigDecimal("99999999999999999.99");
- private record Importes(java.math.BigDecimal inicial,java.math.BigDecimal vigente,AjusteRepository.Cierre cierre) {}
+ private record Base(TipoAjuste tipo,BigDecimal monto) {}
+ private record Importes(Base base,BigDecimal vigente,AjusteRepository.Cierre cierre) {}
 
  // Las guias permanecen bloqueadas durante la consulta de movimientos y el mapeo.
  private java.util.Map<Integer,Importes> importesPorGuias(java.util.List<Integer> ids) {
-  var iniciales=new java.util.HashMap<Integer,java.math.BigDecimal>();
+  var iniciales=new java.util.HashMap<Integer,Base>();
   var vigentes=new java.util.HashMap<Integer,java.math.BigDecimal>();
   for(var movimiento:ajustes.movimientosPorVentas(ids)) {
    var monto=movimiento.getMonto();
@@ -150,10 +152,11 @@ public class GuiaServiceImpl implements GuiaService {
    if(!ids.contains(movimiento.getVentaId()) || tipo==null || monto==null || monto.signum()<=0 ||
        monto.compareTo(MAXIMO)>0 || monto.stripTrailingZeros().scale()>2)
     throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
-   if(tipo==TipoAjuste.INICIAL && iniciales.putIfAbsent(movimiento.getVentaId(),monto)!=null)
+   if((tipo==TipoAjuste.INICIAL || tipo==TipoAjuste.APERTURA_HISTORICA)
+       && iniciales.putIfAbsent(movimiento.getVentaId(),new Base(tipo,monto))!=null)
     throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
    var firmado=switch(tipo) {
-    case INICIAL,CORRECCION_CARGO -> monto;
+    case INICIAL,APERTURA_HISTORICA,CORRECCION_CARGO -> monto;
     case CORRECCION_ABONO,ANULACION -> monto.negate();
    };
    vigentes.merge(movimiento.getVentaId(),firmado,java.math.BigDecimal::add);
@@ -189,7 +192,9 @@ public class GuiaServiceImpl implements GuiaService {
  }
  private GuiaResponse mapear(Venta venta,Importes importe,java.math.BigDecimal saldo) {
   ValidacionCierreGuia.validar(venta.getOperacionAnulacionId(),importe.vigente(),importe.vigente().subtract(saldo),importe.cierre());
-  var r=mapper.toResponse(venta,importe.inicial(),importe.vigente(),saldo);
+  var base=venta.getOrigen()==OrigenVenta.HISTORICA?TipoAjuste.APERTURA_HISTORICA:TipoAjuste.INICIAL;
+  if(importe.base().tipo()!=base) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
+  var r=mapper.toResponse(venta,importe.base().monto(),importe.vigente(),saldo);
   return venta.getOperacionAnulacionId()==null?r:r.anulada(venta.getOperacionAnulacionId(),importe.cierre().getFecha());
  }
 
@@ -211,7 +216,8 @@ public class GuiaServiceImpl implements GuiaService {
     var venta=ventas.lockById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     verificarCliente(venta,clienteId);
     if(venta.getOperacionAnulacionId()!=null)throw new ResponseStatusException(HttpStatus.CONFLICT);
-    if(actor.getRol()==RolUsuario.VENDEDOR && !actor.getId().equals(venta.getVendedor().getId()))
+    if(actor.getRol()==RolUsuario.VENDEDOR && (venta.getOrigen()==OrigenVenta.HISTORICA ||
+        !actor.getId().equals(venta.getVendedor().getId())))
      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     if(!java.util.Objects.equals(r.version(),venta.getVersion()))
      throw new ResponseStatusException(HttpStatus.CONFLICT);
@@ -288,7 +294,8 @@ public class GuiaServiceImpl implements GuiaService {
     var venta=ventas.lockById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     verificarCliente(venta,clienteId);
     if(venta.getOperacionAnulacionId()!=null)throw new ResponseStatusException(HttpStatus.CONFLICT);
-    if(actor.getRol()==RolUsuario.VENDEDOR && !actor.getId().equals(venta.getVendedor().getId()))
+    if(actor.getRol()==RolUsuario.VENDEDOR && (venta.getOrigen()==OrigenVenta.HISTORICA ||
+        !actor.getId().equals(venta.getVendedor().getId())))
      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     if(!java.util.Objects.equals(r.getVersion(),venta.getVersion()))
      throw new ResponseStatusException(HttpStatus.CONFLICT);
@@ -296,19 +303,87 @@ public class GuiaServiceImpl implements GuiaService {
     var antes=respuestaConsulta(venta);
     Integer docenas=r.tieneDocenas()?r.getCantidadDocenas():venta.getCantidadDocenas();
     LocalDate fecha=r.tieneFecha()?r.getFechaEntrega():venta.getFechaEntrega();
+    if(venta.getOrigen()==OrigenVenta.HISTORICA && !fecha.isBefore(venta.getFechaCorte()))
+     throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"La entrega historica debe preceder al corte");
     String texto=r.tieneObservaciones()?observaciones:venta.getObservaciones();
     if(java.util.Objects.equals(docenas,venta.getCantidadDocenas()) &&
        java.util.Objects.equals(fecha,venta.getFechaEntrega()) && java.util.Objects.equals(texto,venta.getObservaciones()))
      throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     venta.setCantidadDocenas(docenas);venta.setFechaEntrega(fecha);venta.setObservaciones(texto);
     ventas.flush();
-    var despues=mapper.toResponse(venta,antes.importeInicial(),antes.importeVigente());
+    var despues=mapper.toResponse(venta,antes.saldoInicial(),antes.importeVigente());
     var cambio=new HistorialCambio();
     cambio.setOperacionId(operacion.getId());cambio.setVentaId(id);
     cambio.setAntes(json.writeValueAsString(antes));cambio.setDespues(json.writeValueAsString(despues));
     historial.saveAndFlush(cambio);
     return json.writeValueAsString(new ReciboGuiaResponse(1,operacion.getId(),despues));
   });
+ }
+
+ @Override
+ @PreAuthorize("hasRole('ADMINISTRADOR')")
+ public LoteApertura loteApertura() {
+  return ventas.loteApertura().map(l->new LoteApertura(l.getId(),l.getFechaCorte(),l.getEstado()))
+      .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Lote de apertura sin configurar"));
+ }
+
+ private record EvidenciaApertura(GuiaResponse guia,Integer loteId,String fuente,String referencia,
+                                  String referenciaConciliacion,Instant registradoEn) {}
+
+ @Override
+ @PreAuthorize("hasRole('ADMINISTRADOR')")
+ public String registrarApertura(String key,RegistrarAperturaHistoricaRequest r) {
+  var saldo=centavosApertura(r.saldoApertura());
+  var original=centavosApertura(r.importeOriginal());
+  var pago=centavosApertura(r.pagoPrevio());
+  var referencia=ComandoCanonico.text(r.referencia());
+  var motivo=ComandoCanonico.text(r.motivo());
+  var conciliacion=ComandoCanonico.text(r.referenciaConciliacion());
+  var observaciones=ComandoCanonico.text(r.observaciones());
+  if(referencia==null || motivo==null || (original!=null && saldo.compareTo(original)>0)
+      || (original!=null && pago!=null && saldo.add(pago).compareTo(original)!=0 && conciliacion==null))
+   throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Importes o referencias de apertura discordantes");
+  var actor=usuarios.findByUsername(SecurityContextHolder.getContext().getAuthentication().getName())
+      .filter(u->Boolean.TRUE.equals(u.getActivo()))
+      .orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+  if(actor.getRol()!=RolUsuario.ADMINISTRADOR) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+  String tipo="REGISTRAR_APERTURA_HISTORICA";
+  var huella=ComandoCanonico.hash(tipo,r.loteId(),r.clienteId(),r.numeroGuia(),r.fechaEntrega().toString(),
+      r.cantidadDocenas(),r.vendedorId(),referencia,motivo,observaciones,original==null?null:original.toPlainString(),
+      pago==null?null:pago.toPlainString(),saldo.toPlainString(),conciliacion);
+  return ejecutor.execute(actor.getId(),tipo,key,huella,motivo,operacion->{
+   var lote=ventas.loteApertura().filter(l->l.getId().equals(r.loteId()) && "EN_CARGA".equals(l.getEstado()))
+       .orElseThrow(()->new ResponseStatusException(HttpStatus.CONFLICT,"Lote no disponible"));
+   LocalDate corte=lote.getFechaCorte();
+   if(!r.fechaEntrega().isBefore(corte) || corte.isAfter(LocalDate.now(clock.withZone(ZoneId.of("America/Lima")))))
+    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Fecha de entrega o corte invalida");
+   var cliente=clientes.lockById(r.clienteId()).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+   var vendedor=r.vendedorId()==null?null:usuarios.findById(r.vendedorId())
+       .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Vendedor historico inexistente"));
+   var venta=new Venta();
+   venta.setNumeroGuia(r.numeroGuia()); venta.setCliente(cliente); venta.setVendedor(vendedor);
+   venta.setFechaEntrega(r.fechaEntrega()); venta.setCantidadDocenas(r.cantidadDocenas());
+   venta.setObservaciones(observaciones); venta.setOrigen(OrigenVenta.HISTORICA); venta.setOperacionAltaId(operacion.getId());
+   venta.setLoteAperturaId(lote.getId()); venta.setFechaCorte(corte); venta.setReferenciaApertura(referencia);
+   venta.setImporteOriginalDocumentado(original); venta.setPagoPrevioDocumentado(pago);
+   ventas.saveAndFlush(venta);
+   var apertura=new Ajuste();
+   apertura.setVenta(venta); apertura.setCliente(cliente); apertura.setOperacionId(operacion.getId());
+   apertura.setTipo(TipoAjuste.APERTURA_HISTORICA); apertura.setMonto(saldo); apertura.setFechaEfectiva(corte);
+   apertura.setSecuencia(1);
+   ajustes.saveAndFlush(apertura);
+   var respuesta=mapper.toResponse(venta,saldo);
+   var cambio=new HistorialCambio();
+   cambio.setOperacionId(operacion.getId()); cambio.setVentaId(venta.getId());
+   cambio.setDespues(json.writeValueAsString(new EvidenciaApertura(respuesta,lote.getId(),lote.getFuente(),
+       referencia,conciliacion,operacion.getRegistradoEn())));
+   historial.saveAndFlush(cambio);
+   return json.writeValueAsString(new ReciboGuiaResponse(1,operacion.getId(),respuesta));
+  });
+ }
+
+ private static BigDecimal centavosApertura(BigDecimal importe) {
+  return importe==null?null:importe.setScale(2,RoundingMode.UNNECESSARY);
  }
 
  @Override public String registrar(String key,RegistrarGuiaRequest r) {

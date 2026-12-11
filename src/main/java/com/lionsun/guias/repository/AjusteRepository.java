@@ -14,7 +14,7 @@ public interface AjusteRepository extends JpaRepository<Ajuste,Integer> {
  """,nativeQuery=true)
  java.util.List<Cierre> cierresPorGuias(@org.springframework.data.repository.query.Param("ids") java.util.List<Integer> ids);
  interface ResumenCuenta { Integer getVentaId(); Long getIniciales(); java.math.BigDecimal getVigente(); }
- @org.springframework.data.jpa.repository.Query("select a.venta.id as ventaId, sum(case when a.tipo=com.lionsun.guias.entity.TipoAjuste.INICIAL then 1 else 0 end) as iniciales, sum(case when a.tipo in (com.lionsun.guias.entity.TipoAjuste.CORRECCION_ABONO,com.lionsun.guias.entity.TipoAjuste.ANULACION) then -a.monto else a.monto end) as vigente from Ajuste a where a.venta.cliente.id=:clienteId group by a.venta.id")
+ @org.springframework.data.jpa.repository.Query("select a.venta.id as ventaId, sum(case when (a.tipo=com.lionsun.guias.entity.TipoAjuste.INICIAL and a.venta.origen=com.lionsun.guias.entity.OrigenVenta.NUEVA) or (a.tipo=com.lionsun.guias.entity.TipoAjuste.APERTURA_HISTORICA and a.venta.origen=com.lionsun.guias.entity.OrigenVenta.HISTORICA) then 1 else 0 end) as iniciales, sum(case when a.tipo in (com.lionsun.guias.entity.TipoAjuste.CORRECCION_ABONO,com.lionsun.guias.entity.TipoAjuste.ANULACION) then -a.monto else a.monto end) as vigente from Ajuste a where a.venta.cliente.id=:clienteId group by a.venta.id")
  java.util.List<ResumenCuenta> resumenCuenta(@org.springframework.data.repository.query.Param("clienteId") Integer clienteId);
  interface Movimiento {
   Integer getVentaId();

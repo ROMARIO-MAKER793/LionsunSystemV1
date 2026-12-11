@@ -39,6 +39,34 @@ describe('Registro de guías: contrato, CSRF y recuperación idempotente', () =>
   const instancia = (h: RouterTestingHarness): RegistroDeGuia => h.fixture.debugElement.query(By.directive(RegistroDeGuia)).componentInstance;
   const csrf = (token = 'token-nuevo-fixture') => req('/api/auth/csrf').flush({ headerName: 'X-XSRF-TOKEN', parameterName: '_csrf', token });
   const rechazar = (r: ReturnType<typeof req>, status = 400, cuerpo: object = {}) => r.flush(cuerpo, { status, statusText: 'Error' });
+  it('ADMINISTRADOR carga apertura de cliente inactivo con corte, CSRF e importes exactos', async () => {
+    const h = await abrir(); const f = instancia(h);
+    f.cambiarModo(true);
+    req('/api/admin/guias/apertura-historica').flush({ id: 1, fechaCorte: '2026-11-01', estado: 'EN_CARGA' });
+    f.seleccionar({ ...cliente, activo: false });
+    f.form.patchValue({ numeroGuia: '000029', fechaEntrega: '2023-10-15', importeTotal: '600.01' });
+    f.apertura.patchValue({ referencia: 'fila-29', motivo: 'Cartera conciliada', importeOriginal: '1000.02', pagoPrevio: '400.01' });
+    h.detectChanges();
+    expect(h.routeNativeElement?.textContent).toContain('2026-11-01');
+    f.guardar(); mock.expectNone(r => r.method === 'POST');
+    f.apertura.controls.confirmar.setValue(true); f.guardar(); csrf();
+    const r = req('/api/admin/guias/apertura-historica', 'POST');
+    expect(r.request.body).toContain('"importeOriginal":1000.02,"pagoPrevio":400.01,"saldoApertura":600.01');
+    expect(JSON.parse(r.request.body)).toMatchObject({ loteId: 1, clienteId: 50, cantidadDocenas: null, numeroGuia: '000029' });
+    expect(r.request.headers.get('X-XSRF-TOKEN')).toBe('token-nuevo-fixture');
+    const clave = r.request.headers.get('Idempotency-Key');
+    r.error(new ProgressEvent('error')); f.guardar(true); csrf();
+    const mismo = req('/api/admin/guias/apertura-historica', 'POST');
+    expect(mismo.request.headers.get('Idempotency-Key')).toBe(clave);
+    expect(mismo.request.body).toBe(r.request.body); rechazar(mismo);
+  });
+  it('VENDEDOR conserva el alta normal y no solicita el lote administrativo', async () => {
+    usuario.update(u => u ? { ...u, rol: 'VENDEDOR' } : null);
+    const h = await abrir(); const f = instancia(h); h.detectChanges();
+    expect(h.routeNativeElement?.querySelector('#registro-historica')).toBeNull();
+    f.cambiarModo(true); expect(f.historica()).toBe(false);
+    mock.expectNone('/api/admin/guias/apertura-historica');
+  });
   function completar(f: RegistroDeGuia) { f.seleccionar(cliente); f.form.patchValue({ ...datos(), cantidadDocenas: '1', observaciones: datos().observaciones ?? '' }); }
   async function detalle(h: RouterTestingHarness) {
     await h.fixture.whenStable(); req('/api/guias/120').flush(guia()); req('/api/clientes/50').flush(cliente);

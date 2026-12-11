@@ -1,5 +1,6 @@
 package com.lionsun.guias.controller;
 import com.lionsun.guias.dto.RegistrarGuiaRequest;
+import com.lionsun.guias.dto.RegistrarAperturaHistoricaRequest;
 import com.lionsun.guias.service.GuiaService;
 import jakarta.validation.Valid;
 import org.springframework.http.*;
@@ -18,6 +19,15 @@ public class GuiaController {
   return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(service.corregir(id,key,request));
  }
  public GuiaController(GuiaService service) {this.service=service;}
+ @GetMapping("/api/admin/guias/apertura-historica")
+ public GuiaService.LoteApertura loteApertura() {
+  return service.loteApertura();
+ }
+ @PostMapping("/api/admin/guias/apertura-historica")
+ public ResponseEntity<String> registrarApertura(@RequestHeader("Idempotency-Key") String key,
+     @Valid @RequestBody RegistrarAperturaHistoricaRequest request) {
+  return ResponseEntity.status(201).contentType(MediaType.APPLICATION_JSON).body(service.registrarApertura(key,request));
+ }
  @PostMapping("/api/guias")
  public ResponseEntity<String> registrar(@RequestHeader("Idempotency-Key") String key,
     @Valid @RequestBody RegistrarGuiaRequest request) {

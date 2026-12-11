@@ -44,6 +44,18 @@ public class EjecutorOperacion {
                 if (existing.isPresent()) {
                     return replay(existing.get(), hash);
                 }
+                switch (type) {
+                    case "REGISTRAR_GUIA", "CORREGIR_GUIA_BASICA", "CORREGIR_IMPORTE_GUIA",
+                         "REGISTRAR_COBRANZA", "REVERTIR_PAGO", "APLICAR_CREDITO", "ANULAR_GUIA" -> {
+                        if (operations.lotesEnCarga() != 0)
+                            throw new ResponseStatusException(HttpStatus.CONFLICT, "La cartera de apertura sigue en carga");
+                    }
+                    case "REGISTRAR_APERTURA_HISTORICA" -> {
+                        if (operations.lotesEnCarga() != 1)
+                            throw new ResponseStatusException(HttpStatus.CONFLICT, "No hay un lote de apertura en carga");
+                    }
+                    default -> { }
+                }
                 var operation = new Operacion();
                 operation.setActorId(actor);
                 operation.setTipo(type);

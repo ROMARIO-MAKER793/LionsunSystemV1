@@ -59,7 +59,7 @@ public class MovimientosGuiasClienteServiceImpl implements MovimientosGuiasClien
         try { monto=f.monto().setScale(2,RoundingMode.UNNECESSARY); } catch(ArithmeticException e) { throw inconsistencia(); }
         TipoAjuste tipo;
         try { tipo=TipoAjuste.valueOf(f.tipo()); } catch(IllegalArgumentException | NullPointerException e) { throw inconsistencia(); }
-        var variacion=switch(tipo) { case INICIAL,CORRECCION_CARGO -> monto; case CORRECCION_ABONO,ANULACION -> monto.negate(); };
+        var variacion=switch(tipo) { case INICIAL,APERTURA_HISTORICA,CORRECCION_CARGO -> monto; case CORRECCION_ABONO,ANULACION -> monto.negate(); };
         return new Movimiento(f.ajusteId(),tipo,f.guiaId(),f.numeroGuia(),monto,variacion,f.fecha(),f.operacionId(),
                 f.tipoOperacion(),f.secuencia(),new Actor(f.actorId(),f.actorNombre()),f.registradoEn(),f.motivo());
     }

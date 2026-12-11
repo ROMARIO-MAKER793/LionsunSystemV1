@@ -48,6 +48,15 @@ describe('Importe y anulación de guías: contratos reales con HTTP simulado', (
     const h = await RouterTestingHarness.create(ruta(tipo)); const r = req(); expect(r.request.responseType).toBe('text'); r.flush(json); nombre(); h.detectChanges(); return h;
   }
   function completar(f: OperacionDeGuia, importe = '80.00') { f.form.patchValue({ nuevoImporte: importe, motivo: 'Motivo', confirmar: true }); }
+  it('la corrección histórica acepta original desconocido y exige administrador aunque conste vendedor', async () => {
+    const g = { ...guia(), origen: 'HISTORICA', importeInicial: null, saldoInicial: 600,
+      aperturaHistorica: { fechaCorte: '2026-11-01', pagoPrevioDocumentado: null } };
+    const h = await abrir('importe', guia(), JSON.stringify(g));
+    expect(h.routeNativeElement?.textContent).toContain('Nueva obligación vigente');
+    expect(instancia(h).permitido()).toBe(true);
+    usuario.update(u => u ? { ...u, rol: 'VENDEDOR' } : null);
+    expect(instancia(h).permitido()).toBe(false);
+  });
   function enviar(f: OperacionDeGuia) { f.guardar(); csrf(); return req(f.tipo === 'importe' ? '/api/guias/130/importe' : '/api/admin/guias/130/anulacion', f.tipo === 'importe' ? 'PATCH' : 'POST'); }
   async function detalle(h: RouterTestingHarness, g = { ...guia(), importeVigente: 80, saldoPendiente: 80, version: 8 }) {
     await h.fixture.whenStable(); req().flush(g); nombre();

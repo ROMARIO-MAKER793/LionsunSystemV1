@@ -46,7 +46,7 @@
     @if (datos.ventasPorEntrega.cantidadGuiasEntregadas === 0 && datos.cobranzasPeriodo.neto === 0) {
       <p class="nota">Sin guías entregadas ni cobranza neta en este período. Los saldos actuales se muestran por separado.</p>
     }
-    <details class="consulta"><summary>Información de los indicadores</summary><p>Ventas por fecha de entrega, con correcciones y anulaciones acumuladas, incluso posteriores al período. Cobranzas por fecha efectiva del período. Deuda y clientes deudores son saldos actuales, sin filtro de período ni corte histórico.</p><p>Resumen consultado: {{ datos.consultadoEn | date:'dd/MM/yyyy HH:mm':'-0500' }} (Lima).</p></details>
+    <details class="consulta"><summary>Información de los indicadores</summary><p>Ventas nuevas por fecha de entrega, con sus correcciones y anulaciones acumuladas. La deuda actual incluye aperturas históricas. Cobranzas por fecha efectiva del período. Deuda y clientes deudores son saldos actuales, sin filtro de período ni corte histórico.</p><p>Resumen consultado: {{ datos.consultadoEn | date:'dd/MM/yyyy HH:mm':'-0500' }} (Lima).</p></details>
   }
   <!-- Espacio visual para una futura fotografía de producto. Sin nombre, cifras ni acciones. -->
   <div class="banner-visual" aria-hidden="true">

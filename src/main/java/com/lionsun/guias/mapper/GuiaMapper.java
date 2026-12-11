@@ -12,7 +12,11 @@ public class GuiaMapper {
   return toResponse(v,importe,vigente,vigente);
  }
  public GuiaResponse toResponse(Venta v,BigDecimal importe,BigDecimal vigente,BigDecimal pendiente) {
-  return new GuiaResponse(v.getId(),v.getNumeroGuia(),v.getCliente().getId(),v.getVendedor().getId(),
-   v.getFechaEntrega(),v.getCantidadDocenas(),importe,importe,v.getObservaciones(),v.getOrigen(),v.getVersion(),vigente,pendiente);
+  boolean historica = v.getOrigen() == com.lionsun.guias.entity.OrigenVenta.HISTORICA;
+  return new GuiaResponse(v.getId(),v.getNumeroGuia(),v.getCliente().getId(),
+   v.getVendedor()==null?null:v.getVendedor().getId(),v.getFechaEntrega(),v.getCantidadDocenas(),
+   historica?v.getImporteOriginalDocumentado():importe,importe,v.getObservaciones(),v.getOrigen(),v.getVersion(),
+   vigente,pendiente,"VIGENTE",null,null,
+   historica?new GuiaResponse.Apertura(v.getFechaCorte(),v.getPagoPrevioDocumentado()):null);
  }
 }

@@ -19,7 +19,7 @@
         <form [formGroup]="form" (ngSubmit)="guardar()" novalidate>
           <fieldset [disabled]="guardando() || bloqueado()">
             @if (tipo === 'importe') {
-              <label for="operacion-importe">Nuevo importe (PEN)</label><input id="operacion-importe" type="text" inputmode="decimal" formControlName="nuevoImporte" aria-describedby="error-operacion-importe" [attr.aria-invalid]="form.controls.nuevoImporte.touched && form.controls.nuevoImporte.invalid">
+              <label for="operacion-importe">{{ g.origen === 'HISTORICA' ? 'Nueva obligación vigente (PEN)' : 'Nuevo importe (PEN)' }}</label><input id="operacion-importe" type="text" inputmode="decimal" formControlName="nuevoImporte" aria-describedby="error-operacion-importe" [attr.aria-invalid]="form.controls.nuevoImporte.touched && form.controls.nuevoImporte.invalid">
               <small id="error-operacion-importe">Positivo, con punto decimal y hasta dos decimales. @if (form.controls.nuevoImporte.touched && form.controls.nuevoImporte.invalid) { Revisa el importe; no se redondean importes inválidos. }</small>
             }
             <label for="operacion-motivo">Motivo (obligatorio)</label><textarea id="operacion-motivo" formControlName="motivo" maxlength="1000" rows="3" aria-describedby="error-operacion-motivo" [attr.aria-invalid]="form.controls.motivo.touched && form.controls.motivo.invalid"></textarea>

@@ -5,7 +5,7 @@ import { defer, map, throwError } from 'rxjs';
 import { AutenticacionService } from '../auth/autenticacion.service';
 import { ComandoGuia, GuiaFinanciera, ResultadoGuia, TipoOperacionGuia, jsonComandoGuia, leerGuiaFinanciera, leerReciboGuia } from './operacion-guia.model';
 
-type IdentidadGuia = Pick<GuiaFinanciera, 'estado' | 'operacionAnulacionId' | 'vendedorId'>;
+type IdentidadGuia = Pick<GuiaFinanciera, 'estado' | 'operacionAnulacionId' | 'vendedorId' | 'origen'>;
 @Injectable({ providedIn: 'root' })
 export class OperacionesGuiaService {
   private readonly http = inject(HttpClient);
@@ -18,7 +18,7 @@ export class OperacionesGuiaService {
   }
   permitido(tipo: TipoOperacionGuia, guia: IdentidadGuia): boolean {
     return this.perfilPermitido(tipo) && guia.estado === 'VIGENTE' && guia.operacionAnulacionId === null &&
-      (this.auth.usuario()?.rol === 'ADMINISTRADOR' || this.auth.usuario()?.id === guia.vendedorId);
+      (this.auth.usuario()?.rol === 'ADMINISTRADOR' || (guia.origen !== 'HISTORICA' && this.auth.usuario()?.id === guia.vendedorId));
   }
   obtener(id: number, tipo: TipoOperacionGuia) {
     return defer(() => {

@@ -176,7 +176,7 @@ class LionsunSystemV1ApplicationIT {
         }
         return client.send(builder.POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
-    @Test @Order(1) void flywayMigratesV1AndV2AndHibernateValidatesOnlyActiveSlice() throws Exception {
+    @Test @Order(1) void flywayMigratesV1ThroughV12AndHibernateValidatesOnlyActiveSlice() throws Exception {
         assertEquals(Set.of("usuarioRepository", "clienteRepository", "operacionRepository", "resumenAdministrativoRepository", "historialCambioRepository", "ventaRepository", "ajusteRepository", "cobranzaRepository", "pagoRepository", "aplicacionPagoRepository", "reversionPagoRepository", "compensacionAplicacionRepository"),
                 context.getBeansOfType(org.springframework.data.repository.Repository.class).keySet());
         assertEquals(1, context.getBeansOfType(com.lionsun.clientes.service.ClienteService.class).size());
@@ -198,12 +198,17 @@ class LionsunSystemV1ApplicationIT {
                 .getEntities().stream().map(entity -> entity.getJavaType()).collect(java.util.stream.Collectors.toSet()));
         try (var connection = connection(); var statement = connection.createStatement();
                 var result = statement.executeQuery("SELECT version, success FROM dbo.flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank")) {
-            assertTrue(result.next()); assertEquals("1", result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("2", result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("3",result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("4",result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("5",result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("6",result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("7",result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("8",result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("9",result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("10",result.getString(1)); assertTrue(result.getBoolean(2)); assertTrue(result.next()); assertEquals("11",result.getString(1)); assertTrue(result.getBoolean(2)); assertFalse(result.next());
+            for (int version=1; version<=12; version++) {
+                assertTrue(result.next(), "Falta V"+version);
+                assertEquals(Integer.toString(version),result.getString(1));
+                assertTrue(result.getBoolean(2), "Falló V"+version);
+            }
+            assertFalse(result.next());
         }
         assertTrue(users().findAll().isEmpty());
         try(var c=connection();var statement=c.createStatement();var result=statement.executeQuery("SELECT name FROM sys.tables")) {
             var tables=new HashSet<String>(); while(result.next()) tables.add(result.getString(1));
-            assertEquals(Set.of("usuario","cliente","operacion","historial_cambio","venta","ajuste","cobranza","pago","aplicacion_pago","reversion_pago","compensacion_aplicacion","flyway_schema_history"),tables);
+            assertEquals(Set.of("usuario","cliente","operacion","historial_cambio","venta","ajuste","cobranza","pago","aplicacion_pago","reversion_pago","compensacion_aplicacion","lote_apertura_historica","flyway_schema_history"),tables);
         }
     }
     @Test @Order(2) void bootstrapCreatesOneAdministratorAndStoresOnlyBcrypt() {

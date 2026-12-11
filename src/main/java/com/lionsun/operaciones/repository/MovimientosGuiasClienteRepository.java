@@ -26,8 +26,10 @@ public class MovimientosGuiasClienteRepository {
             o.registrado_en,o.motivo,
             CASE WHEN a.id IS NULL OR a.id<=0 OR g.id<=0 OR a.monto<=0 OR a.cliente_id<>g.cliente_id OR a.secuencia<=0
               OR a.fecha_efectiva IS NULL OR o.id IS NULL OR u.id IS NULL OR o.registrado_en IS NULL
-              OR a.tipo NOT IN ('INICIAL','CORRECCION_CARGO','CORRECCION_ABONO','ANULACION')
-              OR (a.tipo='INICIAL' AND (o.tipo<>'REGISTRAR_GUIA' OR a.operacion_id<>g.operacion_alta_id))
+              OR a.tipo NOT IN ('INICIAL','APERTURA_HISTORICA','CORRECCION_CARGO','CORRECCION_ABONO','ANULACION')
+              OR (a.tipo='INICIAL' AND (g.origen<>'NUEVA' OR o.tipo<>'REGISTRAR_GUIA' OR a.operacion_id<>g.operacion_alta_id))
+              OR (a.tipo='APERTURA_HISTORICA' AND (g.origen<>'HISTORICA' OR o.tipo<>'REGISTRAR_APERTURA_HISTORICA'
+                OR a.operacion_id<>g.operacion_alta_id OR a.fecha_efectiva<>g.fecha_corte))
               OR (a.tipo IN ('CORRECCION_CARGO','CORRECCION_ABONO') AND o.tipo<>'CORREGIR_IMPORTE_GUIA')
               OR (a.tipo='ANULACION' AND o.tipo<>'ANULAR_GUIA')
               OR (a.tipo<>'INICIAL' AND (o.motivo IS NULL OR LEN(LTRIM(RTRIM(o.motivo)))=0))
@@ -36,7 +38,7 @@ public class MovimientosGuiasClienteRepository {
           LEFT JOIN dbo.operacion o ON o.id=a.operacion_id LEFT JOIN dbo.usuario u ON u.id=o.actor_id
         ), cierres AS (
           SELECT g.id,g.operacion_anulacion_id,
-            SUM(CASE WHEN f.tipo='INICIAL' THEN 1 ELSE 0 END) iniciales,
+            SUM(CASE WHEN f.tipo IN ('INICIAL','APERTURA_HISTORICA') THEN 1 ELSE 0 END) iniciales,
             SUM(CASE WHEN f.tipo='ANULACION' THEN 1 ELSE 0 END) anulaciones,
             MAX(CASE WHEN f.tipo='ANULACION' THEN f.operacion_id END) cierre
           FROM guias g LEFT JOIN filas f ON f.guiaId=g.id GROUP BY g.id,g.operacion_anulacion_id

@@ -4,6 +4,14 @@
 } @else {
   @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
   @if (aviso()) { <p role="status">{{ aviso() }}</p> }
+  @if (puedeAbrir()) {
+    <label for="registro-historica"><input id="registro-historica" type="checkbox" [checked]="historica()"
+      [disabled]="guardando() || bloqueado()" (change)="cambiarModo($any($event.target).checked)"> Apertura histórica</label>
+    @if (historica()) {
+      @if (loteCargando()) { <p role="status">Consultando el corte…</p> }
+      @if (lote(); as datosLote) { <p>Fecha de corte: <time [attr.datetime]="datosLote.fechaCorte">{{ datosLote.fechaCorte }}</time> (Lima).</p> }
+    }
+  }
   <section class="seleccion-cliente" aria-labelledby="titulo-cliente"><h2 id="titulo-cliente"><app-icono nombre="clientes" />Cliente</h2>
     @if (cliente(); as c) {
       <div class="cliente-elegido"><div class="fila-cliente-visual"><span class="icono-cliente"><app-icono nombre="clientes" /></span><span class="datos-cliente"><strong>{{ c.nombre }}</strong><small>{{ c.documento || 'Sin documento' }}</small></span><span class="seleccion-confirmada"><app-icono nombre="verificado" />Seleccionado</span></div><button type="button" (click)="cambiarCliente()" [disabled]="bloqueado()">Cambiar cliente</button></div>
@@ -17,7 +25,7 @@
       @if (clientesConsultados()) {
         @if (!clientes().length) { <p role="status">No hay clientes en esta página.</p> }
         <ul class="clientes">@for (c of clientes(); track c.id) {
-          <li><button class="fila-cliente-visual" type="button" (click)="seleccionar(c)" [disabled]="!c.activo || bloqueado()"><span class="icono-cliente"><app-icono nombre="clientes" /></span><span class="datos-cliente"><strong>{{ c.nombre }}</strong><small>{{ c.documento || 'Sin documento' }}{{ c.activo ? '' : ' · Inactivo, no seleccionable' }}</small></span><app-icono [nombre]="c.activo ? 'suma' : 'inactivo'" /></button></li>
+          <li><button class="fila-cliente-visual" type="button" (click)="seleccionar(c)" [disabled]="(!c.activo && !historica()) || bloqueado()"><span class="icono-cliente"><app-icono nombre="clientes" /></span><span class="datos-cliente"><strong>{{ c.nombre }}</strong><small>{{ c.documento || 'Sin documento' }}{{ c.activo ? '' : historica() ? ' · Inactivo' : ' · Inactivo, no seleccionable' }}</small></span><app-icono [nombre]="c.activo ? 'suma' : 'inactivo'" /></button></li>
         }</ul>
         <div class="acciones"><button type="button" (click)="paginaClientes(-1)" [disabled]="clientesPagina() === 0 || bloqueado()">Clientes anteriores</button><span>Página {{ clientesPagina() + 1 }}</span><button type="button" (click)="paginaClientes(1)" [disabled]="clientes().length < 20 || bloqueado()">Clientes siguientes</button></div>
       }
@@ -35,19 +43,41 @@
       <label for="registro-fecha">Fecha efectiva de entrega</label><input id="registro-fecha" formControlName="fechaEntrega" type="date" [max]="hoy()">
       @if (form.controls.fechaEntrega.touched && form.controls.fechaEntrega.invalid) { <p class="error">Selecciona una fecha válida, no posterior a hoy en Lima.</p> }
       </div><div class="campo">
-      <label for="registro-docenas">Cantidad de docenas</label><input id="registro-docenas" formControlName="cantidadDocenas" type="text" inputmode="numeric" autocomplete="off">
+      <label for="registro-docenas">Cantidad de docenas{{ historica() ? ' (opcional)' : '' }}</label><input id="registro-docenas" formControlName="cantidadDocenas" type="text" inputmode="numeric" autocomplete="off">
       @if (form.controls.cantidadDocenas.touched && form.controls.cantidadDocenas.invalid) { <p class="error">Ingresa un entero entre 1 y 2147483647.</p> }
       </div><div class="campo">
-      <label for="registro-importe">Importe total (PEN)</label><input id="registro-importe" formControlName="importeTotal" type="text" inputmode="decimal" autocomplete="off" aria-describedby="ayuda-registro-importe">
+      <label for="registro-importe">{{ historica() ? 'Saldo pendiente al corte (PEN)' : 'Importe total (PEN)' }}</label><input id="registro-importe" formControlName="importeTotal" type="text" inputmode="decimal" autocomplete="off" aria-describedby="ayuda-registro-importe">
       <small id="ayuda-registro-importe">Mayor que cero, hasta dos decimales con punto y sin separadores de miles. Máximo S/ 99999999999999999.99.</small>
       @if (form.controls.importeTotal.touched && form.controls.importeTotal.invalid) { <p class="error">Revisa el importe: debe ser positivo y tener como máximo dos decimales.</p> }
       </div><div class="campo campo-completo">
       <label for="registro-observaciones">Observaciones (opcional)</label><textarea id="registro-observaciones" formControlName="observaciones" rows="2" maxlength="1000"></textarea>
       @if (form.controls.observaciones.touched && form.controls.observaciones.invalid) { <p class="error">Las observaciones admiten hasta 1000 caracteres.</p> }
       </div></div>
+      @if (historica()) {
+        <div class="campos-registro" [formGroup]="apertura">
+          <div class="campo"><label for="apertura-original">Importe original documentado (opcional)</label>
+            <input id="apertura-original" formControlName="importeOriginal" inputmode="decimal"></div>
+          <div class="campo"><label for="apertura-previo">Pago previo documentado (opcional)</label>
+            <input id="apertura-previo" formControlName="pagoPrevio" inputmode="decimal"></div>
+          <div class="campo"><label for="apertura-referencia">Referencia documental</label>
+            <input id="apertura-referencia" formControlName="referencia" maxlength="150"></div>
+          <div class="campo"><label for="apertura-conciliacion">Referencia de conciliación si los importes difieren</label>
+            <input id="apertura-conciliacion" formControlName="referenciaConciliacion" maxlength="150"></div>
+          <div class="campo"><label for="apertura-vendedor">ID del vendedor histórico (opcional)</label>
+            <input id="apertura-vendedor" formControlName="vendedorId" inputmode="numeric"></div>
+          <div class="campo"><label for="apertura-motivo">Motivo</label>
+            <textarea id="apertura-motivo" formControlName="motivo" maxlength="1000"></textarea></div>
+          <label class="campo-completo"><input type="checkbox" formControlName="confirmar">
+            Confirmo que el cliente, la entrega y el saldo coinciden con la fuente al corte.</label>
+        </div>
+      }
     </fieldset>
-    <p class="ayuda">Responsable: usuario autenticado. Registrar la guía no registra pagos ni aplica crédito.</p>
-    <div class="acciones"><button class="primario" type="submit" [disabled]="guardando() || bloqueado() || numeroCargando()">{{ guardando() ? 'Guardando…' : 'Guardar' }}</button><button type="button" (click)="cancelar()" [disabled]="guardando()">Cancelar</button></div>
+    @if (historica()) {
+      <p class="ayuda">La apertura registra deuda al corte. Los importes documentados no generan cobros ni crédito.</p>
+    } @else {
+      <p class="ayuda">Responsable: usuario autenticado. Registrar la guía no registra pagos ni aplica crédito.</p>
+    }
+    <div class="acciones"><button class="primario" type="submit" [disabled]="guardando() || bloqueado() || numeroCargando() || (historica() && lote()?.estado !== 'EN_CARGA')">{{ guardando() ? 'Guardando…' : 'Guardar' }}</button><button type="button" (click)="cancelar()" [disabled]="guardando()">Cancelar</button></div>
   </form>
   <div class="recuperacion">
     <button type="button" (click)="comprobarNumero()" [disabled]="guardando() || numeroCargando()">Consultar número sin reenviar</button>

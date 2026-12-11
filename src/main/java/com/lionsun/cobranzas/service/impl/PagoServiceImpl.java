@@ -68,6 +68,7 @@ public class PagoServiceImpl implements PagoService {
     if(antes.operacionAnulacionId()!=null || antes.fechaEntrega().isAfter(hoy)) throw new ResponseStatusException(HttpStatus.CONFLICT);
     if(monto.compareTo(antes.saldoPendiente())>0)
      return registrarAutomatico(r,bloqueadas,monto,hoy,referencia,observaciones,actor,cliente,op);
+    validarCorte(antes,r.fechaPago());
     var venta=entityManager.getReference(com.lionsun.guias.entity.Venta.class,r.guiaId());
     // Lock exclusivo antes de insertar hijos: conserva la coherencia de los lectores F3.
     entityManager.lock(venta,LockModeType.PESSIMISTIC_FORCE_INCREMENT);
@@ -82,6 +83,10 @@ public class PagoServiceImpl implements PagoService {
    });
  }
  private record Distribucion(com.lionsun.guias.dto.GuiaResponse guia,BigDecimal monto) {}
+ private static void validarCorte(com.lionsun.guias.dto.GuiaResponse guia,LocalDate fechaPago) {
+  if(guia.aperturaHistorica()!=null && fechaPago.isBefore(guia.aperturaHistorica().fechaCorte()))
+   throw new ResponseStatusException(HttpStatus.CONFLICT,"El pago precede al corte de la guia historica");
+ }
  private String registrarFifo(RegistrarCobranzaRequest r,BigDecimal monto,LocalDate hoy,String referencia,String observaciones,
      com.lionsun.identidad.entity.Usuario actor,com.lionsun.clientes.entity.Cliente cliente,com.lionsun.operaciones.entity.Operacion op) {
   return registrarAutomatico(r,guias.bloquearParaCobro(cliente.getId()),monto,hoy,referencia,observaciones,actor,cliente,op);
@@ -118,6 +123,7 @@ public class PagoServiceImpl implements PagoService {
   BigDecimal creditoGenerado=monto.subtract(total);
   if(creditoGenerado.signum()<0 || distribucion.stream().anyMatch(d->d.monto().signum()<=0 || d.monto().compareTo(d.guia().saldoPendiente())>0))
    throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR);
+  distribucion.forEach(d->validarCorte(d.guia(),r.fechaPago()));
   // Adquirir TODOS los locks exclusivos antes de insertar hijos. Los lectores
   // pueden terminar sus sumas mientras el escritor espera, como en F3/F4.1.
   distribucion.stream().map(d->d.guia().id()).sorted().forEach(id->

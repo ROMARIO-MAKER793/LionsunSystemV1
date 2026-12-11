@@ -3,6 +3,17 @@ import com.lionsun.guias.entity.Venta;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 public interface VentaRepository extends JpaRepository<Venta,Integer> {
+ interface LoteApertura {
+  Integer getId();
+  java.time.LocalDate getFechaCorte();
+  String getEstado();
+  String getFuente();
+ }
+ @org.springframework.data.jpa.repository.Query(value="""
+  SELECT id,fecha_corte AS fechaCorte,estado,fuente
+  FROM dbo.lote_apertura_historica WHERE id=1
+  """,nativeQuery=true)
+ Optional<LoteApertura> loteApertura();
  @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_READ)
  @org.springframework.data.jpa.repository.Query("select v from Venta v where v.cliente.id=:clienteId")
  java.util.List<Venta> bloquearParaEstadoCuenta(@org.springframework.data.repository.query.Param("clienteId") Integer clienteId);

@@ -17,15 +17,18 @@ public class ReporteDeudoresRepository {
     private static final String BASE = """
 WITH ajustes AS (
           SELECT a.venta_id,
-            SUM(CASE WHEN a.tipo='INICIAL' THEN 1 ELSE 0 END) iniciales,
-            CAST(SUM(CASE WHEN a.tipo='INICIAL' THEN a.monto ELSE 0 END) AS decimal(35,2)) inicial,
+            SUM(CASE WHEN a.tipo IN ('INICIAL','APERTURA_HISTORICA') THEN 1 ELSE 0 END) iniciales,
+            CAST(SUM(CASE WHEN a.tipo IN ('INICIAL','APERTURA_HISTORICA') THEN a.monto ELSE 0 END) AS decimal(35,2)) inicial,
             CAST(SUM(CASE WHEN a.tipo='CORRECCION_CARGO' THEN a.monto ELSE 0 END) AS decimal(35,2)) cargos,
             CAST(SUM(CASE WHEN a.tipo='CORRECCION_ABONO' THEN a.monto ELSE 0 END) AS decimal(35,2)) abonos,
             CAST(SUM(CASE WHEN a.tipo='ANULACION' THEN a.monto ELSE 0 END) AS decimal(35,2)) anulacion,
             SUM(CASE WHEN a.tipo='ANULACION' THEN 1 ELSE 0 END) cierres,
             MAX(CASE WHEN a.tipo='ANULACION' THEN a.operacion_id END) cierre,
             MAX(CASE WHEN a.monto<=0 OR a.cliente_id<>v.cliente_id OR a.tipo NOT IN
-              ('INICIAL','CORRECCION_CARGO','CORRECCION_ABONO','ANULACION') THEN 1 ELSE 0 END) invalido
+              ('INICIAL','APERTURA_HISTORICA','CORRECCION_CARGO','CORRECCION_ABONO','ANULACION')
+              OR (a.tipo='INICIAL' AND v.origen<>'NUEVA')
+              OR (a.tipo='APERTURA_HISTORICA' AND (v.origen<>'HISTORICA' OR a.fecha_efectiva<>v.fecha_corte
+                OR a.operacion_id<>v.operacion_alta_id)) THEN 1 ELSE 0 END) invalido
           FROM dbo.ajuste a JOIN dbo.venta v ON v.id=a.venta_id GROUP BY a.venta_id
         ), compensaciones AS (
           SELECT aplicacion_id, CAST(SUM(monto) AS decimal(35,2)) monto,

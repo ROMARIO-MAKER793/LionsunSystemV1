@@ -1,2 +1,2 @@
 package com.lionsun.guias.entity;
-public enum OrigenVenta { NUEVA }
+public enum OrigenVenta { NUEVA, HISTORICA }

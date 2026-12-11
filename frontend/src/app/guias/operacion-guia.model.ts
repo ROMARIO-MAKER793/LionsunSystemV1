@@ -4,7 +4,7 @@ import { invalido, objeto, jsonExacto, entero, decimal, texto, fecha, instante }
 
 export type TipoOperacionGuia = 'importe' | 'anulacion';
 export type GuiaFinanciera = Omit<GuiaDetalle, 'importeInicial' | 'saldoInicial' | 'importeVigente' | 'saldoPendiente'> & {
-  importeInicial: string; saldoInicial: string; importeVigente: string; saldoPendiente: string;
+  importeInicial: string | null; saldoInicial: string; importeVigente: string; saldoPendiente: string;
 };
 export interface ComandoGuia { version: number; motivo: string; nuevoImporte?: string }
 export interface CompensacionGuia { compensacionId: number; aplicacionId: number; pagoId: number; monto: string }
@@ -22,7 +22,7 @@ function guiaDesdeObjeto(g: Record<string, unknown>): GuiaFinanciera {
     cantidadDocenas: g['cantidadDocenas'] === null ? null : entero(g['cantidadDocenas']),
     fechaEntrega: fecha(g['fechaEntrega']), observaciones: g['observaciones'] === null ? null : texto(g['observaciones']),
     origen: texto(g['origen']), version: entero(g['version'], 0, Number.MAX_SAFE_INTEGER),
-    importeInicial: decimal(g['importeInicial']), saldoInicial: decimal(g['saldoInicial']),
+    importeInicial: g['origen'] === 'HISTORICA' && g['importeInicial'] === null ? null : decimal(g['importeInicial']), saldoInicial: decimal(g['saldoInicial']),
     importeVigente: decimal(g['importeVigente']), saldoPendiente: decimal(g['saldoPendiente']),
     operacionAnulacionId: g['operacionAnulacionId'] === null ? null : entero(g['operacionAnulacionId']),
     fechaAnulacion: g['fechaAnulacion'] === null ? null : fecha(g['fechaAnulacion']) };

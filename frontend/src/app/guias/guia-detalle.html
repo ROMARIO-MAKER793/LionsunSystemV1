@@ -31,8 +31,8 @@
     @if (g.fechaAnulacion) { <p>Anulación efectiva: {{ g.fechaAnulacion | date:'dd/MM/yyyy' }} · Operación {{ g.operacionAnulacionId }}</p> }
     </section>
     <div class="resumen" aria-label="Resumen de la guía">
-      <article><span class="icono-kpi"><app-icono nombre="guias" /></span><span class="rotulo">Importe vigente de la guía</span><strong>{{ g.importeVigente | currency:'PEN':'S/ ':'1.2-2' }}</strong><small>Importe actual, incluidos los ajustes.</small></article>
-      <article><span class="icono-kpi"><app-icono nombre="deuda" /></span><span class="rotulo">Saldo pendiente de la guía</span><strong>{{ g.saldoPendiente | currency:'PEN':'S/ ':'1.2-2' }}</strong><small>Obligación pendiente de esta guía.</small></article>
+      <article><span class="icono-kpi"><app-icono nombre="guias" /></span><span class="rotulo">Importe vigente de la guía</span><strong>{{ g.importesHistoricos ? pen(g.importesHistoricos.vigente) : (g.importeVigente | currency:'PEN':'S/ ':'1.2-2') }}</strong><small>Importe actual, incluidos los ajustes.</small></article>
+      <article><span class="icono-kpi"><app-icono nombre="deuda" /></span><span class="rotulo">Saldo pendiente de la guía</span><strong>{{ g.importesHistoricos ? pen(g.importesHistoricos.pendiente) : (g.saldoPendiente | currency:'PEN':'S/ ':'1.2-2') }}</strong><small>Obligación pendiente de esta guía.</small></article>
       <article><span class="icono-kpi"><app-icono nombre="monedas" /></span><span class="rotulo">Crédito disponible del cliente</span>
         <ng-container *ngTemplateOutlet="estado; context: { $implicit: credito(), seccion: 'credito', texto: 'crédito del cliente' }" />
         @if (credito().dato; as c) { <strong>{{ c.creditoDisponibleTotal | currency:'PEN':'S/ ':'1.2-2' }}</strong> }
@@ -40,7 +40,14 @@
       </article>
     </div>
     <details class="datos"><summary><app-icono nombre="guias" />Datos de registro</summary><dl>
-      <dt>Importe inicial</dt><dd>{{ g.importeInicial | currency:'PEN':'S/ ':'1.2-2' }}</dd>
+      @if (g.importesHistoricos; as importes) {
+        <dt>Importe original documentado</dt><dd>{{ importes.original === null ? 'No documentado' : pen(importes.original) }}</dd>
+        <dt>Saldo al corte</dt><dd>{{ pen(importes.apertura) }}</dd>
+        <dt>Fecha de corte</dt><dd>{{ g.aperturaHistorica?.fechaCorte }}</dd>
+        <dt>Pago previo documentado</dt><dd>{{ importes.pagoPrevio === null ? 'No documentado' : pen(importes.pagoPrevio) }}</dd>
+      } @else {
+        <dt>Importe inicial</dt><dd>{{ g.importeInicial | currency:'PEN':'S/ ':'1.2-2' }}</dd>
+      }
       <dt>Origen</dt><dd>{{ g.origen }}</dd><dt>Docenas</dt><dd>{{ g.cantidadDocenas ?? 'No informadas' }}</dd>
       <dt>Vendedor (ID)</dt><dd>{{ g.vendedorId ?? 'No informado' }}</dd><dt>Observaciones</dt><dd>{{ g.observaciones || 'Sin observaciones' }}</dd>
     </dl></details>

@@ -27,15 +27,18 @@ public interface ResumenAdministrativoRepository extends Repository<Operacion, I
     @Query(value = """
         WITH ajustes AS (
           SELECT a.venta_id,
-            SUM(CASE WHEN a.tipo='INICIAL' THEN 1 ELSE 0 END) iniciales,
-            CAST(SUM(CASE WHEN a.tipo='INICIAL' THEN a.monto ELSE 0 END) AS decimal(35,2)) inicial,
+            SUM(CASE WHEN a.tipo IN ('INICIAL','APERTURA_HISTORICA') THEN 1 ELSE 0 END) iniciales,
+            CAST(SUM(CASE WHEN a.tipo IN ('INICIAL','APERTURA_HISTORICA') THEN a.monto ELSE 0 END) AS decimal(35,2)) inicial,
             CAST(SUM(CASE WHEN a.tipo='CORRECCION_CARGO' THEN a.monto ELSE 0 END) AS decimal(35,2)) cargos,
             CAST(SUM(CASE WHEN a.tipo='CORRECCION_ABONO' THEN a.monto ELSE 0 END) AS decimal(35,2)) abonos,
             CAST(SUM(CASE WHEN a.tipo='ANULACION' THEN a.monto ELSE 0 END) AS decimal(35,2)) anulacion,
             SUM(CASE WHEN a.tipo='ANULACION' THEN 1 ELSE 0 END) cierres,
             MAX(CASE WHEN a.tipo='ANULACION' THEN a.operacion_id END) cierre,
             MAX(CASE WHEN a.monto<=0 OR a.cliente_id<>v.cliente_id OR a.tipo NOT IN
-              ('INICIAL','CORRECCION_CARGO','CORRECCION_ABONO','ANULACION') THEN 1 ELSE 0 END) invalido
+              ('INICIAL','APERTURA_HISTORICA','CORRECCION_CARGO','CORRECCION_ABONO','ANULACION')
+              OR (a.tipo='INICIAL' AND v.origen<>'NUEVA')
+              OR (a.tipo='APERTURA_HISTORICA' AND (v.origen<>'HISTORICA' OR a.fecha_efectiva<>v.fecha_corte
+                OR a.operacion_id<>v.operacion_alta_id)) THEN 1 ELSE 0 END) invalido
           FROM dbo.ajuste a JOIN dbo.venta v ON v.id=a.venta_id GROUP BY a.venta_id
         ), compensaciones AS (
           SELECT aplicacion_id, CAST(SUM(monto) AS decimal(35,2)) monto,
@@ -54,7 +57,7 @@ public interface ResumenAdministrativoRepository extends Repository<Operacion, I
         ), porPago AS (
           SELECT pago_id,CAST(SUM(neto) AS decimal(35,2)) aplicado FROM netos GROUP BY pago_id
         ), guias AS (
-          SELECT v.id,v.cliente_id,v.fecha_entrega,v.operacion_anulacion_id,
+          SELECT v.id,v.cliente_id,v.fecha_entrega,v.operacion_anulacion_id,v.origen,
             j.inicial,j.cargos,j.abonos,j.anulacion,
             CAST(j.inicial+j.cargos-j.abonos-j.anulacion AS decimal(35,2)) obligacion,
             COALESCE(a.aplicado,CAST(0 AS decimal(35,2))) aplicado,
@@ -84,14 +87,15 @@ public interface ResumenAdministrativoRepository extends Repository<Operacion, I
         ), entrega AS (
           SELECT COALESCE(SUM(inicial),0) inicial,COALESCE(SUM(cargos),0) cargos,
             COALESCE(SUM(abonos),0) abonos,COALESCE(SUM(anulacion),0) anulaciones,COUNT_BIG(*) cantidad
-          FROM saldos WHERE fecha_entrega BETWEEN :desde AND :hasta
+          FROM saldos WHERE origen='NUEVA' AND fecha_entrega BETWEEN :desde AND :hasta
         ), movimientos AS (
-          SELECT COALESCE(SUM(CASE WHEN tipo='INICIAL' THEN monto ELSE 0 END),0) inicial,
-            COALESCE(SUM(CASE WHEN tipo='CORRECCION_CARGO' THEN monto ELSE 0 END),0) cargos,
-            COALESCE(SUM(CASE WHEN tipo='CORRECCION_ABONO' THEN monto ELSE 0 END),0) abonos,
-            COALESCE(SUM(CASE WHEN tipo='ANULACION' THEN monto ELSE 0 END),0) anulaciones,
-            COALESCE(SUM(CAST(CASE WHEN tipo='ANULACION' THEN 1 ELSE 0 END AS bigint)),0) cantidad
-          FROM dbo.ajuste WHERE fecha_efectiva BETWEEN :desde AND :hasta
+          SELECT COALESCE(SUM(CASE WHEN a.tipo='INICIAL' AND v.origen='NUEVA' THEN a.monto ELSE 0 END),0) inicial,
+            COALESCE(SUM(CASE WHEN a.tipo='CORRECCION_CARGO' AND v.origen='NUEVA' THEN a.monto ELSE 0 END),0) cargos,
+            COALESCE(SUM(CASE WHEN a.tipo='CORRECCION_ABONO' AND v.origen='NUEVA' THEN a.monto ELSE 0 END),0) abonos,
+            COALESCE(SUM(CASE WHEN a.tipo='ANULACION' AND v.origen='NUEVA' THEN a.monto ELSE 0 END),0) anulaciones,
+            COALESCE(SUM(CAST(CASE WHEN a.tipo='ANULACION' THEN 1 ELSE 0 END AS bigint)),0) cantidad
+          FROM dbo.ajuste a JOIN dbo.venta v ON v.id=a.venta_id
+          WHERE a.fecha_efectiva BETWEEN :desde AND :hasta
         )
         SELECT CASE WHEN EXISTS(SELECT 1 FROM saldos WHERE fallo=1)
             OR EXISTS(SELECT 1 FROM netos WHERE invalido=1)

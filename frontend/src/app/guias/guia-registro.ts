@@ -11,7 +11,7 @@ import { GuiaCliente } from '../clientes/ficha-cliente.model';
 import { fechaLima, rangoValido } from '../inicio/periodo';
 import { GuiasService } from './guias.service';
 import { Icono } from '../shared/icono';
-import { RegistroGuia, importeCanonico } from './registro-guia.model';
+import { LoteApertura, RegistroApertura, RegistroGuia, importeCanonico } from './registro-guia.model';
 
 const validarImporte = (c: AbstractControl): ValidationErrors | null => typeof c.value === 'string' && importeCanonico(c.value) ? null : { importe: true };
 const validarDocenas = (c: AbstractControl): ValidationErrors | null =>
@@ -29,7 +29,8 @@ export class RegistroDeGuia {
   private clientesPeticion?: Subscription;
   private numeroPeticion?: Subscription;
   private escritura?: Subscription;
-  private intento: { clave: string; datos: Readonly<RegistroGuia> } | null = null;
+  private consultaLote?: Subscription;
+  private intento: { clave: string; datos: Readonly<RegistroGuia | RegistroApertura> } | null = null;
   private guardado = false;
   private claveClientes = '';
   readonly cliente = signal<Cliente | null>(null);
@@ -50,6 +51,18 @@ export class RegistroDeGuia {
   readonly numeroConsultado = signal('');
   readonly encontrada = signal<GuiaCliente | null>(null);
   readonly consultaNumero = signal('');
+  readonly historica = signal(false);
+  readonly lote = signal<LoteApertura | null>(null);
+  readonly loteCargando = signal(false);
+  readonly apertura = new FormGroup({
+    referencia: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(150)] }),
+    motivo: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(1000)] }),
+    referenciaConciliacion: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(150)] }),
+    importeOriginal: new FormControl('', { nonNullable: true }),
+    pagoPrevio: new FormControl('', { nonNullable: true }),
+    vendedorId: new FormControl('', { nonNullable: true, validators: [Validators.pattern(/^[1-9][0-9]{0,9}$/), Validators.max(2147483647)] }),
+    confirmar: new FormControl(false, { nonNullable: true, validators: [Validators.requiredTrue] }),
+  });
   readonly form = new FormGroup({
     numeroGuia: new FormControl('', { nonNullable: true, validators: [Validators.pattern(/^[0-9]{6}$/), Validators.required] }),
     fechaEntrega: new FormControl(fechaLima(), { nonNullable: true, validators: [validarFecha] }),
@@ -61,14 +74,38 @@ export class RegistroDeGuia {
     inject(DestroyRef).onDestroy(() => this.cancelarPeticiones());
     this.auth.alCerrar.pipe(takeUntilDestroyed()).subscribe(() => {
       this.cancelarPeticiones(); this.intento = null; this.cliente.set(null); this.clientes.set([]); this.form.reset(); this.busqueda.reset();
+      this.apertura.reset(); this.lote.set(null); this.historica.set(false);
       this.encontrada.set(null); this.numeroConsultado.set(''); this.consultaNumero.set(''); this.numeroCargando.set(false); this.clientesCargando.set(false);
       this.guardando.set(false); this.error.set('La sesión terminó. Inicia sesión nuevamente.');
     });
   }
   permitido(): boolean { return this.auth.estaAutenticado() && this.api.puedeCrear(); }
+  puedeAbrir(): boolean { return this.auth.estaAutenticado() && this.auth.usuario()?.rol === 'ADMINISTRADOR'; }
+  cambiarModo(historica: boolean): void {
+    if (!this.puedeAbrir() || this.guardando() || this.bloqueado()) return;
+    this.consultaLote?.unsubscribe();
+    this.historica.set(historica); this.lote.set(null); this.error.set(''); this.apertura.reset();
+    const docenas = this.form.controls.cantidadDocenas;
+    docenas.setValidators(historica ? c => c.value === '' ? null : validarDocenas(c) : validarDocenas);
+    docenas.updateValueAndValidity();
+    if (!historica) {
+      if (this.cliente()?.activo === false) this.cliente.set(null);
+      return;
+    }
+    this.loteCargando.set(true);
+    this.consultaLote = this.api.loteApertura().pipe(takeUntil(this.auth.alCerrar), finalize(() => this.loteCargando.set(false))).subscribe({
+      next: lote => {
+        this.lote.set(lote);
+        if (lote.estado !== 'EN_CARGA') this.error.set('El lote ya está conciliado.');
+      },
+      error: () => {
+        if (this.puedeAbrir()) this.error.set('No se pudo consultar el lote de apertura configurado.');
+      },
+    });
+  }
   hoy(): string { return fechaLima(); }
   numeroObjetivo(): string { return this.intento?.datos.numeroGuia ?? this.form.controls.numeroGuia.value; }
-  private cancelarPeticiones(): void { this.clientesPeticion?.unsubscribe(); this.numeroPeticion?.unsubscribe(); this.escritura?.unsubscribe(); }
+  private cancelarPeticiones(): void { this.clientesPeticion?.unsubscribe(); this.numeroPeticion?.unsubscribe(); this.escritura?.unsubscribe(); this.consultaLote?.unsubscribe(); }
   buscarClientes(page = 0, forzar = false): void {
     if (!this.permitido() || this.bloqueado()) return;
     const nombre = forzar || page !== 0 ? this.nombreAplicado : this.busqueda.value.trim();
@@ -86,7 +123,7 @@ export class RegistroDeGuia {
     if (page >= 0) { this.busqueda.setValue(this.nombreAplicado); this.buscarClientes(page); }
   }
   seleccionar(cliente: Cliente): void {
-    if (!this.permitido() || this.bloqueado() || !cliente.activo || !Number.isInteger(cliente.id) || cliente.id <= 0) return;
+    if (!this.permitido() || this.bloqueado() || (!cliente.activo && !this.historica()) || !Number.isInteger(cliente.id) || cliente.id <= 0) return;
     this.cliente.set({ ...cliente }); this.clientesPeticion?.unsubscribe(); this.clientesCargando.set(false);
   }
   cambiarCliente(): void { if (!this.bloqueado() && !this.guardando()) this.cliente.set(null); }
@@ -110,10 +147,31 @@ export class RegistroDeGuia {
     if (reintentar ? !this.intento || !this.reintentable() : this.bloqueado()) return;
     if (!reintentar) {
       this.form.controls.fechaEntrega.updateValueAndValidity(); this.form.markAllAsTouched();
-      if (!this.cliente()?.activo || this.form.invalid) { this.error.set('Selecciona un cliente activo y revisa los campos indicados.'); return; }
+      const cliente = this.cliente();
+      if (!cliente || (!cliente.activo && !this.historica()) || this.form.invalid) {
+        this.error.set(this.historica() ? 'Selecciona un cliente y revisa los datos de la apertura.' : 'Selecciona un cliente activo y revisa los campos indicados.'); return;
+      }
       const valor = this.form.getRawValue();
-      this.intento = { clave: crypto.randomUUID(), datos: Object.freeze({ clienteId: this.cliente()!.id, numeroGuia: valor.numeroGuia,
-        fechaEntrega: valor.fechaEntrega, cantidadDocenas: Number(valor.cantidadDocenas), importeTotal: importeCanonico(valor.importeTotal)!, observaciones: valor.observaciones.trim() || null }) };
+      const comunes = { clienteId: cliente.id, numeroGuia: valor.numeroGuia, fechaEntrega: valor.fechaEntrega, observaciones: valor.observaciones.trim() || null };
+      const saldo = importeCanonico(valor.importeTotal)!;
+      if (this.historica()) {
+        const lote = this.lote(), apertura = this.apertura.getRawValue();
+        const original = importeCanonico(apertura.importeOriginal);
+        const previo = importeCanonico(apertura.pagoPrevio, true);
+        if (!this.puedeAbrir() || lote?.estado !== 'EN_CARGA' || valor.fechaEntrega >= lote.fechaCorte ||
+            this.apertura.invalid || !apertura.referencia.trim() || !apertura.motivo.trim() ||
+            (!!apertura.importeOriginal.trim() && !original) || (!!apertura.pagoPrevio.trim() && !previo)) {
+          this.error.set('Verifica el corte, los importes y la evidencia documental. Confirma la apertura antes de guardar.'); return;
+        }
+        const datos = { ...comunes, loteId: lote.id, cantidadDocenas: valor.cantidadDocenas ? Number(valor.cantidadDocenas) : null,
+          vendedorId: apertura.vendedorId ? Number(apertura.vendedorId) : null,
+          referencia: apertura.referencia.trim(), motivo: apertura.motivo.trim(), referenciaConciliacion: apertura.referenciaConciliacion.trim() || null,
+          importeOriginal: original, pagoPrevio: previo, saldoApertura: saldo };
+        this.intento = { clave: crypto.randomUUID(), datos: Object.freeze(datos) };
+      } else {
+        this.intento = { clave: crypto.randomUUID(), datos: Object.freeze({ ...comunes,
+          cantidadDocenas: Number(valor.cantidadDocenas), importeTotal: saldo }) };
+      }
     }
     const intento = this.intento!;
     this.encontrada.set(null); this.numeroConsultado.set(''); this.consultaNumero.set('');
@@ -124,11 +182,11 @@ export class RegistroDeGuia {
         if (!this.auth.estaAutenticado()) return;
         const status = e instanceof HttpErrorResponse ? e.status : -1;
         const csrf = e instanceof HttpErrorResponse && typeof e.error === 'object' && e.error?.codigo === 'CSRF_INVALIDO'; this.codigo.set(status);
-        this.error.set(status === 400 ? 'El servidor rechazó los datos. Revisa número, fecha, docenas, importe y observaciones.' :
+        this.error.set(status === 400 ? (this.historica() ? 'El servidor rechazó la apertura. Revisa fechas, importes y evidencia de conciliación.' : 'El servidor rechazó los datos. Revisa número, fecha, docenas, importe y observaciones.') :
           status === 401 ? 'La sesión venció. Inicia sesión nuevamente.' :
           status === 403 ? csrf ? 'La protección CSRF fue rechazada. No se repitió el envío; puedes reintentarlo expresamente con protección renovada.' : 'No tienes autorización para registrar esta guía. No se repetirá el envío automáticamente.' :
           status === 404 ? 'El cliente o responsable ya no está disponible. Revisa la selección.' :
-          status === 409 ? 'Existe un conflicto: puede ser número ocupado, cliente inactivo o idempotencia. Consulta el número y revisa los datos; no se ha reenviado la operación.' :
+          status === 409 ? (this.historica() ? 'Apertura en conflicto. Revisa el lote, el número y la referencia documental antes de volver a enviar.' : 'Existe un conflicto: puede ser número ocupado, cliente inactivo o idempotencia. Consulta el número y revisa los datos; no se ha reenviado la operación.') :
           'No se pudo confirmar el resultado. La guía podría haberse creado. Consulta primero el número; un reintento debe conservar el mismo envío.');
         if (status === 400 || status === 404) { this.intento = null; this.bloqueado.set(false); }
         this.reintentable.set(status === 0 || status === -1 || status >= 500 || status === 409 || (status === 403 && csrf));
@@ -143,7 +201,8 @@ export class RegistroDeGuia {
   }
   cancelar(): void { if (!this.guardando()) void this.router.navigateByUrl('/app/guias'); }
   private tieneDatos(): boolean {
-    const v = this.form.getRawValue(); return !!this.cliente() || !!(v.numeroGuia || v.cantidadDocenas || v.importeTotal || v.observaciones) || v.fechaEntrega !== fechaLima();
+    const v = this.form.getRawValue(); return !!this.cliente() || !!(v.numeroGuia || v.cantidadDocenas || v.importeTotal || v.observaciones) ||
+      v.fechaEntrega !== fechaLima() || (this.historica() && this.apertura.dirty);
   }
   puedeSalir(): boolean {
     if (!this.auth.estaAutenticado() || this.guardado) return true;

@@ -11,6 +11,7 @@ const backend = new URL(process.env.LIONSUN_TEST_ORIGIN ?? 'http://invalid/');
 if (backend.protocol !== 'http:' || backend.hostname !== '127.0.0.1' || !backend.port || ['8484', '4200', '11433'].includes(backend.port)) throw new Error('Solo backend efímero de integración');
 const password = process.env.LIONSUN_TEST_PASSWORD;
 if (!password) throw new Error('Falta credencial efímera');
+const aperturaHistorica = process.env.LIONSUN_TEST_APERTURA === 'true';
 const chrome = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 await stat(chrome);
 const dist = join(raiz, 'frontend/dist/frontend/browser');
@@ -47,6 +48,7 @@ await new Promise(r => servidor.listen(0, '127.0.0.1', r));
 const origen = 'http://127.0.0.1:' + servidor.address().port;
 const entornoChrome = { ...process.env };
 delete entornoChrome.LIONSUN_TEST_PASSWORD; delete entornoChrome.LIONSUN_TEST_ORIGIN;
+delete entornoChrome.LIONSUN_TEST_APERTURA;
 const proceso = spawn(chrome, ['--headless=new', '--disable-gpu', '--disable-background-networking', '--disable-sync', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--user-data-dir=' + carpeta, '--incognito', 'about:blank'], { windowsHide: true, stdio: 'ignore', env: entornoChrome });
 let socket;
 let sesion;
@@ -79,6 +81,39 @@ async function logout() {
   await esperar(() => evaluar("!!document.querySelector('#usuario')"), 'Logout no llegó al Login');
   assert(await evaluar("document.querySelectorAll('.tarjetas article').length === 0"), 'Datos financieros visibles después de logout');
 }
+async function probarApertura() {
+  await login('admin.apertura');
+  await comando('Page.navigate', { url: origen + '/app/guias/nueva' });
+  await esperar(() => evaluar("!!document.querySelector('#registro-historica')"), 'No apareció el modo administrativo de apertura');
+  await evaluar("document.querySelector('#registro-historica').click()");
+  await esperar(() => evaluar("!!document.querySelector('time[datetime=\"2026-11-01\"]')"), 'No se mostró el corte de la base efímera');
+  const escribir = (id, valor) => evaluar(`(() => {
+    const control = document.getElementById(${JSON.stringify(id)});
+    control.value = ${JSON.stringify(valor)};
+    control.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await escribir('registro-cliente', 'FICTICIO Chrome apertura');
+  await evaluar("document.querySelector('form.busqueda').requestSubmit()");
+  await esperar(() => evaluar("!!document.querySelector('.clientes button')"), 'No apareció el cliente ficticio');
+  await evaluar("document.querySelector('.clientes button').click()");
+  for (const [id, valor] of [
+    ['registro-numero', '000130'], ['registro-fecha', '2023-10-15'], ['registro-importe', '600.01'],
+    ['apertura-original', '1000.02'], ['apertura-previo', '400.01'],
+    ['apertura-referencia', 'fila-ui-130'], ['apertura-motivo', 'Conciliación ficticia'],
+  ]) await escribir(id, valor);
+  await evaluar("document.querySelector('form.registro [formcontrolname=confirmar]').click()");
+  await evaluar("document.querySelector('form.registro').requestSubmit()");
+  await esperar(() => evaluar("!!document.querySelector('app-guia-detalle .datos')"), 'La apertura no llegó al detalle');
+  const detalle = await evaluar("document.querySelector('app-guia-detalle .datos').textContent");
+  assert(detalle.includes('600.01') && detalle.includes('400.01') && detalle.includes('2026-11-01'), 'Detalle histórico discordante');
+  assert(peticiones.filter(p => p.metodo === 'POST' && p.ruta === '/api/admin/guias/apertura-historica').length === 1,
+    'El navegador no envió una sola apertura');
+  await comando('Page.reload');
+  await esperar(() => evaluar("performance.getEntriesByType('navigation')[0]?.type === 'reload' && !!document.querySelector('app-guia-detalle .datos')"),
+    'No se restauró el detalle histórico al recargar');
+  await logout();
+  console.log('CHROME_APERTURA_OK');
+}
 try {
   let puerto;
   await esperar(async () => { try { puerto = (await readFile(join(carpeta, 'DevToolsActivePort'), 'utf8')).trim().split(/\r?\n/); return puerto.length === 2; } catch { return false; } }, 'Chrome no inició depuración local');
@@ -103,6 +138,9 @@ try {
   await comando('Page.enable'); await comando('Runtime.enable'); await comando('Network.enable');
   await comando('Page.bringToFront');
   await comando('Page.navigate', { url: origen + '/app' });
+  if (aperturaHistorica) {
+    await probarApertura();
+  } else {
   await login('admin.auth');
   assert(await evaluar("localStorage.length === 0 && sessionStorage.length === 0"), 'Almacenamiento del navegador contiene datos');
   assert(await evaluar("!document.cookie.split(';').some(c => /^(JSESSIONID|XSRF-TOKEN)=/.test(c.trim()))"), 'Cookie protegida accesible desde JavaScript');
@@ -181,6 +219,7 @@ try {
   assert(peticiones.every(p => !p.basic), 'Se envió Authorization desde Angular');
   assert(await evaluar("localStorage.length === 0 && sessionStorage.length === 0"), 'Logout dejó almacenamiento persistente');
   console.log('CHROME_SESION_OK ' + JSON.stringify({ comprobaciones: ['login', 'recarga', 'roles', 'csrf', 'cookie-httponly', 'sin-storage', 'periodos', 'movil-teclado', 'logout', 'otra-pestana', 'replay-rechazado', 'nuevo-login'], resultados }));
+  }
 } finally {
   if (socket?.readyState === WebSocket.OPEN) { try { await comando('Browser.close', {}, true); } catch {} socket.close(); }
   proceso.kill(); servidor.closeAllConnections(); await new Promise(r => servidor.close(r));
